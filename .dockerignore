@@ -1,0 +1,11 @@
+.git
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+data
+backend/data
+backend/tests
+prototyp/altbestand.js
+docs
+*.env
+.env*

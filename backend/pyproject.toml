@@ -1,0 +1,9 @@
+[tool.ruff]
+line-length = 200
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["B008", "E501"]  # FastAPI Depends(); lange Textbausteine
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

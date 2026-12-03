@@ -1,3 +1,11 @@
 # Echte Daten aus dem Haus (Namen, Mängel, Kontaktdaten): bleiben nur lokal
 prototyp/altbestand.js
 uebergabe/
+
+# Server: Datenbank, hochgeladene Dateien und Zugangsdaten
+data/
+backend/data/
+.env
+__pycache__/
+.pytest_cache/
+.ruff_cache/

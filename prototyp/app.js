@@ -18,6 +18,8 @@ const ORTE = ['Sonstiges', ...Object.keys(ORT_ICON).filter(o => o !== 'Sonstiges
 
 const S = { gefeiert: new Set(), personId: 'p2', modus: 'mieter', ansicht: 'meine', meldungId: null, dokId: null, zurueck: null, auswahl: new Set(), zu: new Set(), entwurf: null, filter: 'offen', neuDateien: [] };
 try { const g = JSON.parse(localStorage.getItem('treibhaus-ui') || '{}'); if (DB.person(g.personId)) { S.personId = g.personId; S.modus = g.modus || 'mieter'; } S.gruppe = g.gruppe || 'keine'; S.sort = g.sort || 'dringend'; } catch (e) {}
+// Mit Server: angemeldet ist, wen der Server sagt (authentik oder im Probebetrieb die gewählte Person)
+if (SERVER && DB.person(SERVER.personId)) { if (S.personId !== SERVER.personId) S.modus = DB.person(SERVER.personId).hausmeisterei ? 'hm' : 'mieter'; S.personId = SERVER.personId; }
 function merkeUi() { try { localStorage.setItem('treibhaus-ui', JSON.stringify({ personId: S.personId, modus: S.modus, gruppe: S.gruppe, sort: S.sort })); } catch (e) {} }
 
 const $ = sel => document.querySelector(sel);
@@ -34,6 +36,7 @@ const versandHinweis = m => `Geht per ${versandWege(m).join(' und ')} und ersche
 const mz = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 
 function toast(text) {
+  if (SERVER) text = String(text).replace(/ \(im Prototyp nur gespeichert\)/, '');
   const t = $('#toast'); t.textContent = text; t.hidden = false;
   clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, 2800);
 }
@@ -82,7 +85,7 @@ function liesDatei(datei) {
     const leser = new FileReader();
     leser.onerror = () => fertig({ ...basis, daten: null });
     leser.onload = () => {
-      if (!basis.typ.startsWith('image/') || basis.typ === 'image/svg+xml') return fertig({ ...basis, daten: datei.size < 400000 ? leser.result : null });
+      if (!basis.typ.startsWith('image/') || basis.typ === 'image/svg+xml') return fertig({ ...basis, daten: datei.size < (SERVER ? 20e6 : 400000) ? leser.result : null });
       const bild = new Image(); // Fotos werden verkleinert, damit sie in den Browser-Speicher passen
       bild.onerror = () => fertig({ ...basis, daten: null });
       bild.onload = () => {
@@ -150,7 +153,7 @@ function zeichneNav() {
     h += nav('raumteams', '🏘️', 'Ansprechpartner RT');
   }
   h += `</div><div class="nav-spacer"></div>
-    <details class="demo-klapp" ${HANDY.matches ? '' : 'open'}><summary>⚙️ Demo</summary>
+    ${SERVER ? serverKasten(p) : `<details class="demo-klapp" ${HANDY.matches ? '' : 'open'}><summary>⚙️ Demo</summary>
     <div class="demo"><strong>Nur im Prototyp</strong>
       <span>Angemeldet als:</span>
       <select data-c="person">${DB.d.personen.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)} · Top ${esc(x.tuer)}${x.hausmeisterei ? ' · HM' : ''}</option>`).join('')}</select>
@@ -159,11 +162,19 @@ function zeichneNav() {
       <button class="btn small" data-a="hvantwort">HV-Antwort simulieren</button>
       ${typeof ALTBESTAND !== 'undefined' && !DB.d.altbestand ? `<button class="btn small" data-a="altbestand">Mängelliste einlesen (echte Daten)</button>` : ''}
       <button class="btn small" data-a="reset">Beispieldaten zurücksetzen</button>
-    </div></details>`;
+    </div></details>`}`;
   $('#nav').innerHTML = h;
   document.body.dataset.ansicht = S.ansicht;
   const ak = $('#aktion'), box = aktionsbox(); if (ak) { if (ak.innerHTML !== box) ak.innerHTML = box; ak.hidden = !box; }
   const an = $('#nav .nav-item.on'); if (an && HANDY.matches) an.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+
+// Kasten unten links im Serverbetrieb: angemeldete Person und Abmelden (im Probebetrieb ohne Anmeldung: Person wählen)
+function serverKasten(p) {
+  if (SERVER.dev) return `<details class="demo-klapp" ${HANDY.matches ? '' : 'open'}><summary>⚙️ Probebetrieb</summary><div class="demo"><strong>Server ohne Anmeldung</strong>
+    <span>Angemeldet als:</span><select data-c="person">${DB.d.personen.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}${x.tuer ? ' · Top ' + esc(x.tuer) : ''}${x.hausmeisterei ? ' · HM' : ''}</option>`).join('')}</select>
+    <span class="hint">Zum Ausprobieren. Für den echten Betrieb AUTH_ENABLED=true setzen.</span></div></details>`;
+  return `<div class="demo"><span>Angemeldet als <strong>${esc(p.name)}</strong>${p.tuer ? ' · Top ' + esc(p.tuer) : ''}</span>${SERVER.logout ? `<a class="btn small" href="${esc(SERVER.logout)}">Abmelden</a>` : ''}</div>`;
 }
 
 // ---------- Listen ----------
@@ -799,7 +810,7 @@ function ansichtHvMelden() {
         ${e.extra.length ? `<div class="anhang-gruppe">Zusätzlich hochgeladen<div class="anhaenge">${e.extra.map(a => anhangHtml(a, { an: e.haken[a.id] })).join('')}</div></div>` : ''}
         <label class="drop klein"><input type="file" multiple data-c="entwurfdatei" accept="image/*,.pdf,.doc,.docx,.txt"><span>📎 Weitere Datei hochladen</span></label>
         <label>Erinnere mich, wenn die Hausverwaltung nicht antwortet</label>${tageRegler('tage', 7)}
-        <div class="row" style="margin-top:18px"><button class="btn primary">Senden</button><span class="hint">Im Prototyp wird nichts verschickt, nur im Verlauf gespeichert.</span></div>
+        <div class="row" style="margin-top:18px"><button class="btn primary">Senden</button>${SERVER ? '' : '<span class="hint">Im Prototyp wird nichts verschickt, nur im Verlauf gespeichert.</span>'}</div>
       </form>`;
   }
   const neu = DB.d.meldungen.filter(m => m.status === 'neu').sort((a, b) => a.dringlichkeit - b.dringlichkeit);
@@ -831,10 +842,11 @@ function ansichtPosteingang() {
     const t = analysiere(mail);
     h += `<div class="card brief"><div class="row spread"><strong>✉️ ${esc(mail.betreff)}</strong><span class="hint">${zeit(mail.zeit)}</span></div>
       <span class="hint">Von: ${kopierbar(esc(mail.von))}</span><pre>${esc(mail.text)}</pre>
-      ${mail.verarbeitet ? `<div class="row"><span class="pill s-erledigt">In die Meldungen übernommen</span>${t.map(x => `<button class="btn small" data-a="oeffne" data-v="${x.id}">${x.id} öffnen</button>`).join('')}</div>` : `
+      ${mail.verarbeitet ? `<div class="row"><span class="pill s-erledigt">${mail.auto ? 'Automatisch zugeordnet' + (mail.grund ? ' (' + esc(mail.grund) + ')' : '') : 'In die Meldungen übernommen'}</span>${(mail.tickets && mail.tickets.length ? mail.tickets.map(id => ({ id })) : t).map(x => `<button class="btn small" data-a="oeffne" data-v="${x.id}">${x.id} öffnen</button>`).join('')}</div>` : `
         <strong>Vorschlag der App</strong>
         ${t.length ? t.map(x => `<div class="suggest"><span class="pill nr-pill">${x.id}</span>${x.hvNr ? ` <span class="pill nr-pill">HV: ${esc(x.hvNr)}</span>` : ''}<div>${esc(x.info)}</div></div>`).join('') : '<p class="hint">Keine Ticketnummer erkannt. Bitte von Hand zuordnen.</p>'}
-        ${t.length ? `<button class="btn primary" data-a="uebernehmen" data-v="${mail.id}">In ${mz(t.length, 'Meldung', 'Meldungen')} übernehmen</button>` : ''}`}
+        ${t.length ? `<button class="btn primary" data-a="uebernehmen" data-v="${mail.id}">In ${mz(t.length, 'Meldung', 'Meldungen')} übernehmen</button>` : ''}
+        <div class="row zuordnen"><select data-zuordnen="${mail.id}" aria-label="Meldung wählen"><option value="">Meldung wählen …</option>${DB.d.meldungen.filter(m => m.status !== 'erledigt').sort((a, b) => b.erstellt - a.erstellt).map(m => `<option value="${m.id}">${m.id} · ${esc(m.titel)}</option>`).join('')}</select><button class="btn small" data-a="zuordnen" data-v="${mail.id}">Von Hand zuordnen</button></div>`}
     </div>`;
   }
   return h;
@@ -1024,16 +1036,19 @@ document.addEventListener('click', ev => {
     else { const tage = Number(el.closest('.spaeter').querySelector('input').value); m.letzteHvAktion = DB.jetzt() - (m.hvErinnerungTage - tage) * TAG; DB.eintrag(m, alsHm(), 'system', `Erinnerung verschoben: wieder ${$('.spaeter output') ? el.closest('.spaeter').querySelector('output').textContent : ''}.`); }
     sichern(); zeichne();
   }
-  else if (a === 'uebernehmen') {
-    const mail = DB.d.hvPost.find(x => x.id === v);
-    const dok = DB.neuesDokument({ art: 'email', zeit: mail.zeit, von: mail.von, an: DB.d.einstellungen.absender, betreff: mail.betreff, text: mail.text });
-    for (const t of analysiere(mail)) {
+  else if (a === 'uebernehmen' || a === 'zuordnen') {
+    const mail = DB.d.hvPost.find(x => x.id === v), hand = a === 'zuordnen' && $(`[data-zuordnen="${v}"]`).value;
+    if (a === 'zuordnen' && !hand) return toast('Bitte zuerst eine Meldung wählen');
+    const treffer = hand ? [{ id: hand, hvNr: '', info: mail.text }] : analysiere(mail);
+    const dok = mail.dok && DB.dokument(mail.dok) ? mail.dok : DB.neuesDokument({ art: 'email', zeit: mail.zeit, von: mail.von, an: DB.d.einstellungen.absender, betreff: mail.betreff, text: mail.text, eingang: true });
+    mail.tickets = treffer.map(t => t.id);
+    for (const t of treffer) {
       const m = DB.meldung(t.id);
+      const vonHv = mail.hv !== false; // im Posteingang landen auch Emails anderer, die keiner Meldung zugeordnet werden konnten
       if (t.hvNr) m.hvNr = t.hvNr;
-      if (m.status === 'neu') m.status = 'gemeldet';
-      m.letzteHvAktion = DB.jetzt();
-      m.verlauf.push({ zeit: mail.zeit, wer: 'Hausverwaltung', art: 'hv', text: t.info + (t.hvNr ? `\nVorgangsnummer der HV: ${t.hvNr}` : ''), dok });
-      DB.eintrag(m, alsHm(), 'system', 'Antwort der Hausverwaltung in den Bearbeitungsstand übernommen.');
+      if (vonHv) { if (m.status === 'neu') m.status = 'gemeldet'; m.letzteHvAktion = DB.jetzt(); }
+      m.verlauf.push({ zeit: mail.zeit, wer: vonHv ? 'Hausverwaltung' : mail.von, art: vonHv ? 'hv' : 'system', text: (vonHv ? '' : `Email: ${mail.betreff}\n`) + t.info + (t.hvNr ? `\nVorgangsnummer der HV: ${t.hvNr}` : ''), dok });
+      DB.eintrag(m, alsHm(), 'system', vonHv ? 'Antwort der Hausverwaltung in den Bearbeitungsstand übernommen.' : `Email von ${mail.von} von Hand zugeordnet.`);
     }
     mail.verarbeitet = true; sichern(); zeichne(); toast('In die Meldungen übernommen');
   }
@@ -1082,6 +1097,7 @@ document.addEventListener('change', async ev => {
     return;
   }
   const c = el.dataset.c;
+  if (c === 'person' && SERVER) { fetch('api/dev/person', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: el.value }) }).then(() => location.reload()); return; }
   if (c === 'person') { S.personId = el.value; S.auswahl.clear(); S.entwurf = null; if (!ich().hausmeisterei) S.modus = 'mieter'; merkeUi(); gehe(S.modus === 'hm' ? 'alle' : 'meine'); }
   else if (c === 'anperson') { if (el.value) { anDazu(el.closest('.anfeld'), el.value); el.value = ''; } }
   else if (c === 'anfrei') { if (el.value.trim()) { anDazu(el.closest('.anfeld'), el.value); el.value = ''; } }
@@ -1231,7 +1247,7 @@ document.addEventListener('submit', async ev => {
     S.entwurf = null; S.auswahl.clear(); S.rueck = null; sichern(); S.filter = 'offen';
     rueck ? gehe('meldung', rueck) : gehe('alle');
     $('#hinweis-titel').textContent = n > 1 ? 'Gebündelte Email gesendet' : 'Email gesendet';
-    $('#hinweis-text').innerHTML = `Die Email für <strong>${mz(n, 'Meldung', 'Meldungen')}</strong> ist an ${esc(alleAn(f))} gegangen${mit.length ? `, mit ${mz(mit.length, 'Anhang', 'Anhängen')}` : ''}.<br><span class="hint">${ids.slice(0, 8).join(', ')}${ids.length > 8 ? ` und ${ids.length - 8} weitere` : ''}</span><br><br>Sie steht bei jeder dieser Meldungen im Verlauf.${rueck ? ' Du bist wieder bei der Meldung, von der Du gekommen bist.' : ''}<br><span class="hint">Im Prototyp wird nichts verschickt, nur gespeichert.</span>`;
+    $('#hinweis-text').innerHTML = `Die Email für <strong>${mz(n, 'Meldung', 'Meldungen')}</strong> ist an ${esc(alleAn(f))} gegangen${mit.length ? `, mit ${mz(mit.length, 'Anhang', 'Anhängen')}` : ''}.<br><span class="hint">${ids.slice(0, 8).join(', ')}${ids.length > 8 ? ` und ${ids.length - 8} weitere` : ''}</span><br><br>Sie steht bei jeder dieser Meldungen im Verlauf.${rueck ? ' Du bist wieder bei der Meldung, von der Du gekommen bist.' : ''}<br>${SERVER ? '' : '<span class="hint">Im Prototyp wird nichts verschickt, nur gespeichert.</span>'}`;
     $('#hinweis').showModal(); return;
   }
   sichern(); zeichne();
@@ -1258,4 +1274,16 @@ setInterval(() => {
 }, 20000);
 
 if (S.modus === 'hm') S.ansicht = 'alle';
+function ausLink() { const x = /^#\/(\d{2,3}-\d{4}-\d{3,})/.exec(location.hash); if (x && DB.meldung(x[1])) { S.ansicht = 'meldung'; S.meldungId = x[1]; return true; } return false; }
+ausLink();
+window.addEventListener('hashchange', () => { if (ausLink()) zeichne(); });
+if (SERVER) {
+  DB.beiFehler = () => toast('Speichern auf dem Server fehlgeschlagen. Die Seite lädt gleich neu.');
+  setInterval(async () => {
+    const offen = document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.matches('input, textarea, select'));
+    if (offen || !(await DB.aktualisieren())) return;
+    if (S.meldungId && !DB.meldung(S.meldungId) && S.ansicht === 'meldung') S.ansicht = S.modus === 'hm' ? 'alle' : 'meine';
+    zeichne();
+  }, 15000);
+}
 zeichne();

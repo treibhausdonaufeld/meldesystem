@@ -147,12 +147,26 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Wird die Meldung wieder geöffnet oder stellt die Hausmeisterei den Stand zurück, verschwinden Marke und Banner. Schließt die Hausmeisterei selbst ab, gibt es kein Banner.
 - In den Beispieldaten sind zwei Meldungen frisch abgeschlossen, damit man die Banner sieht (nach „Beispieldaten zurücksetzen“).
 
+## Server statt Nextcloud-App (03.12.2026)
+
+- Statt einer Nextcloud-App gibt es einen eigenen Server (`backend/`, Python/FastAPI, SQLite, Fotos auf der Platte) als Docker-Image. Die Oberfläche bleibt die des Prototyps; `daten.js` spricht mit dem Server, wenn `/config.js` ihn ankündigt.
+- **Anmeldung** über authentik (`auth.treibhausdonaufeld.at`, OpenID Connect), abschaltbar mit `AUTH_ENABLED=false` (Probebetrieb mit Personenwechsel).
+- **Personen und Gruppen** kommen aus der externen API von `log.treibhausdonaufeld.at` (Mitglieder, Gruppen, Rollen). Hausmeisterei = Gruppe(n) aus `HAUSMEISTEREI_GROUPS`; Raumteams aus Gruppen (coordination = Ansprechperson, delegate = Vertretung).
+- **Eingang** von Meldungen: Matrix-Raum `#hausmeisterei:treibhausdonaufeld.at` (Bot legt an und antwortet im Thread mit der Ticketnummer) und Email an das Postfach der Hausmeisterei.
+- **Hausverwaltung** nur per Email. Ticketnummer im Betreff, ein Email-Faden je Meldung; Antworten werden automatisch zugeordnet, sonst im Posteingang von Hand.
+- Nachfragen an MieterInnen und die Info über geänderte Dringlichkeit verschickt jetzt der Server, nicht mehr der Browser.
+- Hochgeladene Dateien werden vom Server ausgeliefert, nie als Webseite ausgeführt (eigene Sicherheitsregeln für SVG und Co.).
+
 ## Offen
 
 - Türnummern-Liste liegt in Nextcloud unter „09 Members Only“, Personen unter Kontakte.
 - Gemeinsames Postfach der Hausmeisterei: Adresse und Ansprechperson der HV folgen.
 - Referenz-Emails für den Ton der Entwürfe folgen.
 - Altbestand an Meldungen (bisher per Email) folgt; bis dahin erfundene Beispiele.
+- Server: Wie greift der Server auf `log.treibhausdonaufeld.at` zu? Die API ist hinter dem Single Sign-on; ein Token (`ORG_API_TOKEN`) oder eine Freigabe für den Server ist nötig.
+- Server: Die Organisations-API kennt keine Top-Nummern. Gibt es Gruppen je Top (dann `TOP_GROUP_REGEX`), oder tragen alle ihr Top selbst ein?
+- Server: Kann der Mailserver Plus-Adressen (`hausmeisterei+TICKET@…`)? Dann `MAIL_PLUS_ADDRESSING=true`.
+- Server: Bot-Konto für Matrix anlegen und in den Raum einladen; authentik-Anwendung anlegen; Adresse der HV (`HV_EMAIL`, `HV_DOMAINS`).
 
 ## Fragen fürs Hausmeistereitreffen
 

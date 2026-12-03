@@ -5,6 +5,22 @@
 
 const TAG = 24 * 60 * 60 * 1000;
 const SCHLUESSEL = 'treibhaus-meldesystem-v2';
+// Mit Server (backend/) setzt /config.js window.MELDESYSTEM. Ohne (z. B. GitHub Pages) bleibt alles im Browser.
+const SERVER = window.MELDESYSTEM && window.MELDESYSTEM.server ? window.MELDESYSTEM : null;
+
+// ---------- Verbindung zum Server ----------
+// Laden und Anlegen geschehen synchron, damit app.js unverändert bleiben kann; Änderungen gehen im Hintergrund raus.
+function serverAnfrage(methode, pfad, daten) {
+  const x = new XMLHttpRequest();
+  x.open(methode, pfad, false);
+  if (daten !== undefined) x.setRequestHeader('Content-Type', 'application/json');
+  x.send(daten === undefined ? null : JSON.stringify(daten));
+  if (x.status === 401) { location.href = 'auth/login'; throw new Error('Bitte anmelden'); }
+  if (x.status < 200 || x.status >= 300) throw new Error(`Server antwortet ${x.status}`);
+  return JSON.parse(x.responseText);
+}
+// Je Meldung die Felder als Text, um beim Speichern nur Geändertes zu schicken
+function meldungAbdruck(m) { const a = {}; for (const k of Object.keys(m)) if (k !== 'verlauf') a[k] = JSON.stringify(m[k]); a.__verlauf = m.verlauf.length; return a; }
 
 function beispielBild(text, farbe) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420"><rect width="640" height="420" fill="${farbe}"/><circle cx="520" cy="90" r="60" fill="rgba(255,255,255,.25)"/><rect x="80" y="150" width="300" height="190" rx="14" fill="rgba(255,255,255,.35)"/><text x="320" y="390" font-family="sans-serif" font-size="26" fill="#fff" text-anchor="middle">${text}</text></svg>`;
@@ -133,6 +149,7 @@ function startDaten() {
 const DB = {
   d: null,
   laden() {
+    if (SERVER) return this.serverLaden();
     try { this.d = JSON.parse(localStorage.getItem(SCHLUESSEL)); } catch (e) { this.d = null; }
     if (!this.d) { this.d = startDaten(); this.speichern(); }
     if (!this.person('p5')) { this.d.personen.push({ ...KARLSSON }); this.speichern(); }
@@ -210,6 +227,7 @@ const DB = {
     m.prioWechsel = urspruenglich === neu ? null : { zeit: this.jetzt(), alt: urspruenglich, wer };
   },
   verschickePrio(namen) {
+    if (SERVER) return 0; // macht der Server
     let n = 0;
     for (const m of this.d.meldungen) {
       const w = m.prioWechsel; if (!w || this.jetzt() - w.zeit < this.PRIO_WARTEZEIT) continue;
@@ -222,8 +240,63 @@ const DB = {
     if (n) this.speichern();
     return n;
   },
+  // ---------- Serverbetrieb ----------
+  serverLaden() {
+    this.d = serverAnfrage('GET', 'api/state');
+    // Ohne Anmeldung und mit leerem Server: Beispieldaten des Prototyps übernehmen, damit man etwas sieht
+    if (SERVER.dev && !this.d.meldungen.length && !localStorage.getItem('meldesystem-ohne-beispiele')) {
+      const b = startDaten(); this.d = b; this.nachziehen();
+      try { serverAnfrage('POST', 'api/dev/seed', b); } catch (e) { console.warn(e); }
+      this.d = serverAnfrage('GET', 'api/state');
+    }
+    this.merke();
+  },
+  // Stand merken, gegen den beim nächsten Speichern verglichen wird
+  merke() {
+    const d = this.d;
+    this.basis = { meldungen: new Map(d.meldungen.map(m => [m.id, meldungAbdruck(m)])), doks: new Set(d.dokumente.map(x => x.id)),
+      raumteams: JSON.stringify(d.raumteams), hvPost: new Map((d.hvPost || []).map(x => [x.id, JSON.stringify(x)])),
+      extra: JSON.stringify(d.extraAnhaenge || []), einst: JSON.stringify(d.einstellungen) };
+  },
+  ausstehend: 0,
+  serverSpeichern() {
+    const b = this.basis, d = this.d, paket = { meldungen: [], dokumente: d.dokumente.filter(x => !b.doks.has(x.id)) };
+    for (const m of d.meldungen) {
+      const alt = b.meldungen.get(m.id); if (!alt) continue; // neue Meldungen legt neueMeldung() direkt an
+      const felder = {}; for (const k of Object.keys(m)) if (k !== 'verlauf' && JSON.stringify(m[k]) !== alt[k]) felder[k] = m[k];
+      const verlaufNeu = m.verlauf.slice(alt.__verlauf);
+      if (Object.keys(felder).length || verlaufNeu.length) paket.meldungen.push({ id: m.id, felder, verlaufNeu });
+    }
+    if (JSON.stringify(d.raumteams) !== b.raumteams) paket.raumteams = d.raumteams;
+    const post = (d.hvPost || []).filter(x => b.hvPost.get(x.id) !== JSON.stringify(x)); if (post.length) paket.hvPost = post;
+    if (JSON.stringify(d.extraAnhaenge || []) !== b.extra) paket.extraAnhaenge = d.extraAnhaenge;
+    if (JSON.stringify(d.einstellungen) !== b.einst) paket.einstellungen = d.einstellungen;
+    if (!paket.meldungen.length && !paket.dokumente.length && Object.keys(paket).length === 2) return;
+    this.merke(); this.ausstehend++;
+    this.kette = (this.kette || Promise.resolve()).then(() => fetch('api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(paket) }))
+      .then(r => { if (r.status === 401) location.href = 'auth/login'; if (!r.ok) throw new Error('Server antwortet ' + r.status); return r.json(); })
+      .then(antwort => {
+        // Was der Server daraus gemacht hat (Dateien als Link, Einträge vom Server) übernehmen
+        for (const neu of antwort.meldungen) { const m = this.meldung(neu.id); if (m) { Object.assign(m, neu); m.verlauf = neu.verlauf; } else this.d.meldungen.push(neu); this.basis.meldungen.set(neu.id, meldungAbdruck(this.meldung(neu.id))); }
+        if (antwort.extraAnhaenge) { this.d.extraAnhaenge = antwort.extraAnhaenge; this.basis.extra = JSON.stringify(antwort.extraAnhaenge); }
+        if (this.d.version === antwort.vorher) this.d.version = antwort.version; // eigene Änderung, kein Neuladen nötig
+      })
+      .catch(e => { this.fehler = true; if (this.beiFehler) this.beiFehler(e); })
+      .finally(() => { this.ausstehend--; });
+  },
+  // Neuen Stand vom Server holen, wenn sich dort etwas geändert hat (eingegangene Emails, andere Personen)
+  async aktualisieren() {
+    if (!SERVER || this.ausstehend) return false;
+    try {
+      const v = await (await fetch('api/version')).json();
+      if (v.version === this.d.version && !this.fehler) return false;
+      const d = await (await fetch('api/state')).json();
+      if (this.ausstehend) return false;
+      this.d = d; this.fehler = false; this.merke(); return true;
+    } catch (e) { return false; }
+  },
   // gibt false zurück, wenn der Browser-Speicher voll ist (Daten bleiben dann nur bis zum Neuladen)
-  speichern() { try { localStorage.setItem(SCHLUESSEL, JSON.stringify(this.d)); return true; } catch (e) { return false; } },
+  speichern() { if (SERVER) { this.serverSpeichern(); return true; } try { localStorage.setItem(SCHLUESSEL, JSON.stringify(this.d)); return true; } catch (e) { return false; } },
   zuruecksetzen() { this.d = startDaten(); this.nachziehen(); this.speichern(); },
 
   jetzt() { return Date.now() + this.d.zeitVersatz; },
@@ -253,7 +326,7 @@ const DB = {
   anhang(id) { for (const m of this.d.meldungen) { const a = m.anhaenge.find(x => x.id === id); if (a) return a; } return (this.d.extraAnhaenge || []).find(x => x.id === id); },
 
   neuesDokument(dok) {
-    const id = 'd' + this.d.dokZaehler++;
+    const id = SERVER ? 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) : 'd' + this.d.dokZaehler++;
     this.d.dokumente.push({ id, zeit: this.jetzt(), anhaenge: [], ...dok });
     return id;
   },
@@ -331,6 +404,14 @@ const DB = {
   },
 
   neueMeldung(person, f, anhaenge) {
+    if (SERVER) {
+      this.serverSpeichern(); // offene Änderungen zuerst
+      const a = serverAnfrage('POST', 'api/tickets', { f, anhaenge: anhaenge || [] });
+      this.d.meldungen.push(a.meldung);
+      for (const x of a.dokumente) if (!this.dokument(x.id)) this.d.dokumente.push(x);
+      this.basis.meldungen.set(a.meldung.id, meldungAbdruck(a.meldung)); for (const x of a.dokumente) this.basis.doks.add(x.id);
+      return a.meldung;
+    }
     const jetzt = this.jetzt();
     const jahr = new Date(jetzt).getFullYear(), id = ticketNr(f.tuer || person.tuer, jahr, naechsteTicketNr(this.d.meldungen, jahr));
     const m = {
@@ -359,6 +440,7 @@ const DB = {
   },
   // Verschickt (im Prototyp: speichert) für jede fällige Abfrage genau eine Email an die MieterIn
   verschickeAbfragen() {
+    if (SERVER) return; // macht der Server
     let n = 0;
     for (const m of this.d.meldungen) {
       if (m.status === 'erledigt' || !m.naechsteAbfrage || m.naechsteAbfrage > this.jetzt() || m.abfrageGesendetFuer === m.naechsteAbfrage) continue;

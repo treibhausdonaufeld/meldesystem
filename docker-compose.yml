@@ -1,0 +1,13 @@
+services:
+  meldesystem:
+    build: .
+    image: ghcr.io/treibhausdonaufeld/meldesystem:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - meldesystem-daten:/data   # SQLite-Datenbank und hochgeladene Fotos/Dateien
+
+volumes:
+  meldesystem-daten:
