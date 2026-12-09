@@ -451,6 +451,22 @@ function oeffneMassnahme(id) {
   massnahmeZeigen(form);
 }
 
+// Fenster „Maßnahme erledigt“: Aufwand je Person und Abrechnung über die Hausbank (Glashaus)
+function oeffneMfertig(m, x) {
+  const form = $('#mfertig-form'), leute = (x.werIds || [x.werId]).map(id => DB.person(id)).filter(p => p && p.id !== 'aghaus');
+  form.dataset.id = m.id; form.dataset.massnahme = x.id;
+  form.innerHTML = `<p><strong>${esc(x.wer)}</strong>${x.was ? ' · ' + esc(x.was) : ''}</p>
+    <section class="m-teil"><h3>Aufwand <span class="hint">(optional, in Stunden, z. B. 1,5)</span></h3>
+      ${leute.map(p => `<div class="row mf-zeile">${avatar(p)}<span class="mf-name">${p.id === S.personId ? 'Ich' : esc(p.name)}</span><input type="text" name="h-${p.id}" inputmode="decimal" maxlength="5" placeholder="h" aria-label="Stunden ${esc(p.name)}"><span class="hint mf-betrag" data-p="${p.id}"></span></div>`).join('')}</section>
+    <label class="row"><input type="checkbox" name="kasse" checked> Über die Hausbank abrechnen <span class="hint">(${KASSE.satz()} THC pro Stunde${DB.d.einstellungen.thcProStunde ? '' : ', Satz noch nicht festgelegt'})</span></label>
+    <p class="hint">Die Auszahlung kommt aus der Hausbank in Glashaus und ist dort für alle sichtbar. Arbeiten der Hausverwaltung werden nicht abgerechnet.${KASSE.simuliert ? ' Im Prototyp wird nichts gebucht.' : ''}</p>
+    <div class="row m-fuss"><button type="button" class="btn" data-a="mfertigzu">Abbrechen</button><button class="btn primary">Erledigt</button></div>`;
+  $('#mfertig').showModal();
+}
+function mfertigZeigen(form) {
+  form.querySelectorAll('.mf-betrag').forEach(s => { const h = KASSE.stunden(form['h-' + s.dataset.p].value); s.textContent = h ? '= ' + KASSE.thc(KASSE.cent(h)) : ''; });
+}
+
 // ---------- Zusammenfassung des Verlaufs: erstellen, bearbeiten, exportieren, weiterleiten ----------
 function zusZeigen(form) {
   const ids = idListe(form.empf.value), leute = ids.map(id => DB.person(id)).filter(Boolean);
@@ -936,7 +952,8 @@ document.addEventListener('click', ev => {
     const fm = el.closest('form'), info = el.nextElementSibling; el.disabled = true; info.textContent = '✨ schreibt …';
     setTimeout(() => { if (!el.isConnected) return; const n = (Number(fm.dataset.variante) + 1) % 3; fm.dataset.variante = n; delete fm.text.dataset.hand; fm.text.value = massnahmeText(fm, n); wachse(fm.text); el.disabled = false; el.textContent = '✨ Anderer Vorschlag'; info.textContent = 'Vorschlag: ' + KI.toeneMassnahme[n] + '. Simuliert, bitte prüfen.'; }, 700);
   }
-  else if (a === 'massnahmefertig') { const m = DB.meldung(el.dataset.id), x = (m.massnahmen || []).find(y => y.id === v); if (x) { x.erledigt = DB.jetzt(); DB.eintrag(m, alsHm(), 'hm', `🧰 Maßnahme erledigt: ${x.wer}${x.was ? ' · ' + x.was : ''}.`); sichern(); zeichne(); toast('Maßnahme erledigt'); } }
+  else if (a === 'massnahmefertig') { const m = DB.meldung(el.dataset.id), x = (m.massnahmen || []).find(y => y.id === v); if (x) oeffneMfertig(m, x); }
+  else if (a === 'mfertigzu') $('#mfertig').close();
   else if (a === 'hvbuendeln') { S.rueck = v; S.auswahl = new Set([v]); S.filter = 'offen'; S.suche = ''; gehe('alle'); toast('Weitere Meldungen anhaken, dann „Gemeinsam an die HV melden“'); }
   else if (a === 'plus') { const mn = el.parentElement.querySelector('.plus-menue'); mn.hidden = !mn.hidden; el.setAttribute('aria-expanded', !mn.hidden); el.classList.toggle('on', !mn.hidden); }
   else if (a === 'plusgeh') {
@@ -1042,6 +1059,7 @@ document.addEventListener('input', ev => {
   const z = ev.target;
   if (z.tagName === 'TEXTAREA') wachse(z);
   if (z.form && z.form.id === 'zus-form') { if (z.name === 'adressen') zusZeigen(z.form); return; }
+  if (z.form && z.form.id === 'mfertig-form') { mfertigZeigen(z.form); return; }
   if (z.form && z.form.id === 'massnahme-form') {
     const fm = z.form;
     if (z.name === 'text') { z.dataset.hand = '1'; return; }
@@ -1207,6 +1225,18 @@ document.addEventListener('submit', async ev => {
     if (f.hvNr.trim() && (hv || f.hvNr.trim() !== m.hvNr)) m.hvNr = f.hvNr.trim();
     const klammer = [hv ? name : '', tel ? 'Tel. ' + tel : ''].filter(Boolean).join(', ');
     DB.eintrag(m, alsHm(), hv ? 'hv' : 'hm', `📞 Gespräch mit ${hv ? 'der Hausverwaltung' : mit}${klammer ? ' (' + klammer + ')' : ''}:\n${f.text}`); toast('Gespräch eingetragen');
+  } else if (art === 'mfertig') {
+    const x = (m.massnahmen || []).find(y => y.id === form.dataset.massnahme); if (!x || x.erledigt) return $('#mfertig').close();
+    const positionen = (x.werIds || [x.werId]).map(id => DB.person(id)).filter(q => q && q.id !== 'aghaus').map(q => ({ person: q, stunden: KASSE.stunden(f['h-' + q.id]) }));
+    const mitZeit = positionen.filter(q => q.stunden > 0);
+    x.erledigt = DB.jetzt(); x.aufwand = positionen.map(q => ({ id: q.person.id, stunden: q.stunden }));
+    DB.eintrag(m, alsHm(), 'hm', `🧰 Maßnahme erledigt: ${x.wer}${x.was ? ' · ' + x.was : ''}.${mitZeit.length ? ' Aufwand: ' + DB.reihe(mitZeit.map(q => `${q.person.name} ${String(q.stunden).replace('.', ',')} h`)) + '.' : ''}`);
+    $('#mfertig').close();
+    if (f.kasse && mitZeit.length) {
+      const { buchungen } = await KASSE.auszahlen({ meldung: m, massnahme: x, positionen: mitZeit, von: p });
+      if (buchungen.length) DB.eintrag(m, 'Glashaus', 'system', `💰 Über die Hausbank abgerechnet: ${DB.reihe(buchungen.map(b => `${b.person} ${KASSE.thc(b.cent)}`))}.${KASSE.simuliert ? ' (Im Prototyp simuliert.)' : ''}`);
+      toast(buchungen.length ? `Erledigt, ${KASSE.thc(buchungen.reduce((s, b) => s + b.cent, 0))} an die Hausbank übergeben` : 'Maßnahme erledigt');
+    } else toast('Maßnahme erledigt');
   } else if (art === 'massnahme') {
     const a = massnahmeAngaben(form); if (!a.leute.length) return toast('Bitte auswählen, wer es macht');
     (m.massnahmen = m.massnahmen || []).push({ id: 'ma' + DB.jetzt(), zeit: DB.jetzt(), werIds: a.leute.map(x => x.id), wer: a.wer, von: p.name, was: a.was, bis: a.bis ? a.bis.bis : null, uhr: a.bis ? a.bis.uhr : '', erledigt: null });

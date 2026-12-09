@@ -822,3 +822,8 @@ textarea { overflow: hidden; resize: none; transition: height .2s ease; }
 @media (max-width: 820px) { .such-zeile { flex-direction: column; align-items: stretch; } .such-zeile > .suche { flex: none; } .erfolge { flex: none; } .erfolg-nr { font-size: 17px; } }
 @media (prefers-reduced-motion: reduce) { .erfolg.auf { animation: none; } }
 @media print { .fertig-marke, .kachel-frisch, .erfolge { display: none !important; } }
+
+/* Maßnahme erledigt: Aufwand je Person */
+.mf-zeile { align-items: center; gap: 10px; margin: 6px 0; }
+.mf-name { min-width: 8em; }
+.mf-zeile input { width: 5em; }

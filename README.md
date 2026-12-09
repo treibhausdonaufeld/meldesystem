@@ -29,11 +29,13 @@ Texten, die per Email oder Matrix weitergegeben wird.
 | `prototyp/daten.js` | Datenschicht `DB`: Personen, Meldungen, Verlauf, Erinnerungen. Speichert im Browser. | wird gegen die Nextcloud-Anbindung getauscht (Datenbank, Kontakte, Mail) |
 | `prototyp/beispiele.js` | erfundene Beispieldaten | entfällt |
 | `prototyp/ki.js` | Textvorschläge für Emails, im Prototyp simuliert | Aufruf der Nextcloud-Schnittstelle für KI-Aufgaben (Task Processing / Assistant) |
+| `prototyp/kasse.js` | Abrechnung erledigter Hausmeister-Maßnahmen über die Hausbank (`KASSE`), im Prototyp simuliert | signierter Aufruf der Glashaus-Dienst-API (`house_payout`, Schlüssel `meldesystem:{Ticket}:{Maßnahme}:{Person}`), siehe `docs/INTEGRATION.md` im Glashaus-Repo |
 | `prototyp/app.js`, `style.css` | Oberfläche und Abläufe, Farben als Variablen im Nextcloud-Standard | Grundlage für die Oberfläche der App |
 | `prototyp/feedback.js`, `feedback.css` | Anmerkungs-Werkzeug zum Sammeln von Rückmeldungen | entfällt |
 
-`app.js` spricht ausschließlich über `DB` (und `KI`) mit den Daten. Für die Anbindung müssen deshalb nur
-diese beiden Objekte ersetzt werden.
+`app.js` spricht ausschließlich über `DB` (sowie `KI` und `KASSE`) mit den Daten. Für die Anbindung müssen deshalb nur
+diese Objekte ersetzt werden. Der Stundensatz für die Abrechnung (`einstellungen.thcProStunde`) ist noch nicht
+festgelegt; bis dahin rechnet der Prototyp mit 10 THC pro Stunde.
 
 Lokal starten: Ordner `prototyp/` mit einem beliebigen statischen Webserver ausliefern,
 zum Beispiel `npx serve prototyp`.
