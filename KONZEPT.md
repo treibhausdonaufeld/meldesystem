@@ -157,6 +157,14 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Nachfragen an MieterInnen und die Info über geänderte Dringlichkeit verschickt jetzt der Server, nicht mehr der Browser.
 - Hochgeladene Dateien werden vom Server ausgeliefert, nie als Webseite ausgeführt (eigene Sicherheitsregeln für SVG und Co.).
 
+## Neu mit NiceGUI (09.12.2026)
+
+- Die ganze App ist neu in Python mit **NiceGUI** geschrieben (Oberfläche und Server in einem Prozess); der Browser-Prototyp (`prototyp/`) ist entfallen, seine Abläufe und Texte sind übernommen.
+- **SQLite** bleibt, jetzt mit eigenen Tabellen (Personen, Gruppen, Mitgliedschaften, Räume, Meldungen, Verlauf, Emails, Anhänge …) und **Migrationen** (`meldesystem/migrations/`): beim Start automatisch, vorher Sicherung nach `/data/backups`, Rollback bei Fehlern.
+- **Organisations-API (neue Spezifikation):** Mitglieder bringen jetzt ihre **Top-Nummer** mit (`top`). Damit sehen Mitwohnende die Meldungen ihrer Wohnung, und Ticketnummern beginnen mit dem Top.
+- **Räume und Zuständigkeit:** Die API hat keinen Endpunkt für Räume und keine Zuordnung Raum → Gruppe. Bis es ihn gibt: von Hand unter „Räume & Zuständigkeit“, `ROOM_GROUPS`, oder automatisch über den Gruppennamen; ein künftiges `/api/v1/rooms` wird schon abgefragt. Ansprechperson = Koordination der Gruppe, sonst Delegierte, oder von Hand gesetzt (mit Vertretung). Sie wird über neue Meldungen informiert und sieht sie unter „Mein Bereich“.
+- **Aussehen** wie neu.treibhausdonaufeld.at: Farben, Schrift Kumbh Sans, Logo; hell und dunkel nach Systemeinstellung.
+
 ## Offen
 
 - Türnummern-Liste liegt in Nextcloud unter „09 Members Only“, Personen unter Kontakte.
@@ -164,7 +172,7 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Referenz-Emails für den Ton der Entwürfe folgen.
 - Altbestand an Meldungen (bisher per Email) folgt; bis dahin erfundene Beispiele.
 - Server: Wie greift der Server auf `log.treibhausdonaufeld.at` zu? Die API ist hinter dem Single Sign-on; ein Token (`ORG_API_TOKEN`) oder eine Freigabe für den Server ist nötig.
-- Server: Die Organisations-API kennt keine Top-Nummern. Gibt es Gruppen je Top (dann `TOP_GROUP_REGEX`), oder tragen alle ihr Top selbst ein?
+- Server: Die Organisations-API kennt keine Räume. Bekommt sie einen Endpunkt `/api/v1/rooms` (Raum, zuständige Gruppe)? Bis dahin Zuordnung über `ROOM_GROUPS` oder von Hand.
 - Server: Kann der Mailserver Plus-Adressen (`hausmeisterei+TICKET@…`)? Dann `MAIL_PLUS_ADDRESSING=true`.
 - Server: Bot-Konto für Matrix anlegen und in den Raum einladen; authentik-Anwendung anlegen; Adresse der HV (`HV_EMAIL`, `HV_DOMAINS`).
 
@@ -177,17 +185,3 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
   - **Eigener Vorgang für Hausthemen:** Ein übergeordneter Vorgang „Heizung“ beim Vorstand, mit dem alle Einzelmeldungen dazu verknüpft sind. Die Hausmeisterei sieht den Stand des Vorstands, die MieterInnen bekommen eine gemeinsame Info.
   - **Getrennt lassen:** Vorstandsthemen bleiben außerhalb; in betroffenen Meldungen steht nur ein Hinweis „wird vom Vorstand mit der HV geklärt“.
 - Fehlt Euch sonst noch etwas? (notiert 02.12.2026)
-
-## Prototyp
-
-Ordner `prototyp/` (reines HTML/CSS/JS, kein Build):
-
-- `daten.js`: Datenschicht `DB` mit Beispieldaten, speichert im Browser. Nur diese Datei wird später gegen die Nextcloud-Anbindung getauscht.
-- `beispiele.js`: weitere erfundene Beispieldaten (zusammen 50 Meldungen).
-- `feedback.js`, `feedback.css`: Anmerkungs-Werkzeug, gehört nicht zur späteren App.
-- `app.js`: Oberfläche und Abläufe.
-- `ki.js`: simulierte Textvorschläge, später Aufruf der Nextcloud-KI-Schnittstelle.
-- `style.css`: Farben als Variablen im Nextcloud-Standard, später ans Treibhaus-Theme anpassen.
-
-Starten: Vorschau `treibhaus-meldesystem` (Port 4391), eingetragen in `MEMORYFACTORY/.claude/launch.json`.
-Im Prototyp wird nichts verschickt; Emails werden nur im Verlauf gespeichert. Der Kasten „Nur im Prototyp“ erlaubt Personenwechsel, Zeit vorspulen und simulierte HV-Antworten.

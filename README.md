@@ -1,78 +1,78 @@
 # Meldesystem Treibhaus Donaufeld
 
-Internes Meldesystem für Schäden und Störungen im Haus. Es gibt zwei Betriebsarten derselben Oberfläche:
+Internes Meldesystem für Schäden und Störungen im Haus: Mitglieder melden über die Web-App, den Matrix-Raum
+`#hausmeisterei` oder per Email; die Hausmeisterei bündelt, meldet an die Hausverwaltung (nur per Email) und hat
+den ganzen Verlauf jeder Meldung an einem Ort, samt der automatisch zugeordneten Antworten der HV.
 
-- **Prototyp zum Ausprobieren** (nur im Browser, erfundene Daten, nichts wird verschickt)
-- **Server** (`backend/`, Docker-Image): Anmeldung über authentik, SQLite-Datenbank, Fotos auf der Platte,
-  Mitglieder und Gruppen aus `log.treibhausdonaufeld.at`, Meldungen aus dem Matrix-Raum und per Email,
-  Emails an die Hausverwaltung mit automatischer Zuordnung der Antworten.
-
-- **Ausprobieren:** https://christianhaake123.github.io/Meldesystem/
 - **Konzept und Stand:** [KONZEPT.md](KONZEPT.md)
-- **Übergabe für die Nextcloud-Admins:** [docs/Uebergabe-Nextcloud.pdf](docs/Uebergabe-Nextcloud.pdf)
+- **Übergabe für die Nextcloud-Admins (älterer Stand):** [docs/Uebergabe-Nextcloud.pdf](docs/Uebergabe-Nextcloud.pdf)
 
-## Was der Prototyp ist
+## Aufbau
 
-Reines HTML, CSS und JavaScript im Ordner `prototyp/`, ohne Build und ohne Server.
-
-- Alle Personen und Meldungen sind **erfunden** (50 Beispielmeldungen).
-- Es wird **nichts verschickt**. Emails und Nachrichten landen nur im Verlauf der Meldung.
-- Jeder Browser hat seinen eigenen Stand (localStorage). Was eine Person einträgt, sieht niemand sonst.
-- Im Kasten „Nur im Prototyp“ unten links lässt sich die Person wechseln, die Zeit vorspulen und alles zurücksetzen.
-
-## Rückmeldungen geben
-
-Oben rechts sitzt ein kleiner gelber Notizzettel. Damit lässt sich ein Bereich mit dem Stift einkringeln
-oder eine Anmerkung schreiben. Unter „Meine Anmerkungen“ erzeugt „Abschicken“ eine Datei mit Bildern und
-Texten, die per Email oder Matrix weitergegeben wird.
-
-## Aufbau (für die Einbindung in Nextcloud)
-
-| Datei | Aufgabe | In der echten App |
-| --- | --- | --- |
-| `prototyp/daten.js` | Datenschicht `DB`: Personen, Meldungen, Verlauf, Erinnerungen. Speichert im Browser. | wird gegen die Nextcloud-Anbindung getauscht (Datenbank, Kontakte, Mail) |
-| `prototyp/beispiele.js` | erfundene Beispieldaten | entfällt |
-| `prototyp/ki.js` | Textvorschläge für Emails, im Prototyp simuliert | Aufruf der Nextcloud-Schnittstelle für KI-Aufgaben (Task Processing / Assistant) |
-| `prototyp/app.js`, `style.css` | Oberfläche und Abläufe, Farben als Variablen im Nextcloud-Standard | Grundlage für die Oberfläche der App |
-| `prototyp/feedback.js`, `feedback.css` | Anmerkungs-Werkzeug zum Sammeln von Rückmeldungen | entfällt |
-
-`app.js` spricht ausschließlich über `DB` (und `KI`) mit den Daten. Für die Anbindung müssen deshalb nur
-diese beiden Objekte ersetzt werden.
-
-Lokal starten: Ordner `prototyp/` mit einem beliebigen statischen Webserver ausliefern,
-zum Beispiel `npx serve prototyp`.
-
-## Server (echter Betrieb)
-
-Der Server (`backend/`, Python/FastAPI) liefert dieselbe Oberfläche aus `prototyp/` aus. Ist er da, schaltet
-`/config.js` die Datenschicht `DB` auf den Server um; ohne Server (z. B. GitHub Pages) bleibt alles wie im Prototyp.
+Eine Python-App mit [NiceGUI](https://nicegui.io) (Oberfläche und Server in einem Prozess), SQLite als Datenbank,
+Fotos und Dateien auf der Platte.
 
 ```
-Browser (prototyp/)  ──  /api/state, /api/sync, /api/tickets  ──  FastAPI  ──  SQLite + /data/files
-                                                                    │
-           authentik (OIDC) ── Anmeldung                            ├─ log.treibhausdonaufeld.at: Mitglieder, Gruppen (stündlich)
-           Matrix-Raum #hausmeisterei ── neue Meldungen, Threads    ├─ Matrix-Bot: Raum lesen, Direktnachrichten
-           Postfach der Hausmeisterei ── IMAP rein, SMTP raus       └─ Versand-Warteschlange, Nachfragen, Erinnerungen
+Browser ── NiceGUI (Seiten, Websocket) ──┬── SQLite /data/meldesystem.sqlite3 (+ Migrationen, Sicherungen in /data/backups)
+                                         ├── Dateien /data/files
+authentik (OIDC) ── Anmeldung            ├── log.treibhausdonaufeld.at: Mitglieder mit Top, Gruppen, Rollen (stündlich)
+Matrix-Raum #hausmeisterei ── Bot        ├── Matrix-Bot: Raum lesen, Thread-Antworten, Direktnachrichten
+Postfach der Hausmeisterei               └── IMAP rein, SMTP raus, Versand-Warteschlange, Nachfragen, Erinnerungen
 ```
 
-### Starten
+| Datei | Aufgabe |
+| --- | --- |
+| `meldesystem/__main__.py`, `main.py` | Start (`python -m meldesystem`) |
+| `meldesystem/main.py` | Dateien, Email-Eingang per HTTP, Gesundheitsprüfung, Hintergrundaufgaben |
+| `meldesystem/ui/` | Oberfläche: `theme.py` (Farben, Schrift, Logo, hell/dunkel), `layout.py`, `mieter.py`, `meldung.py`, `hm.py` |
+| `meldesystem/store.py` | Fachlogik: Personen, Räume und Zuständigkeit, Meldungen, Sichtbarkeit, Verlauf, HV-Emails, Zuordnung der Antworten |
+| `meldesystem/texts.py` | Textvorschläge (drei Tonarten) für Emails und Nachrichten, Zusammenfassung des Verlaufs |
+| `meldesystem/mailer.py` | SMTP-Versand mit Faden-Kopfzeilen, IMAP-Abruf und Zuordnung eingehender Emails |
+| `meldesystem/matrix.py` | Matrix-Bot |
+| `meldesystem/org.py` | Mitglieder, Gruppen und Raum-Zuständigkeit aus `log.treibhausdonaufeld.at` |
+| `meldesystem/worker.py` | Versand, Nachfragen an MieterInnen, Info über geänderte Dringlichkeit |
+| `meldesystem/db.py`, `migrations/` | SQLite-Zugriff und Migrationen |
+| `meldesystem/config.py` | Einstellungen aus Umgebungsvariablen (siehe `.env.example`) |
+
+## Starten
 
 ```bash
 cp .env.example .env      # ausfüllen, mindestens PUBLIC_URL, SESSION_SECRET, OIDC_*
-docker compose up -d      # baut das Image, Daten liegen im Volume meldesystem-daten (/data)
+docker compose up -d      # baut das Image, Daten liegen im Volume meldesystem-daten (/data), Port 8080
 ```
 
 Fertige Images baut GitHub Actions bei jedem Push auf `main` als `ghcr.io/treibhausdonaufeld/meldesystem:latest`.
-Die App braucht einen Reverse-Proxy mit HTTPS davor und läuft als **ein** Prozess (Hintergrundaufgaben nicht doppelt starten).
+Die App braucht einen Reverse-Proxy mit HTTPS (und Websockets) davor und läuft als **ein** Prozess.
 
-Lokal ohne Docker und ohne Anmeldung (Probebetrieb mit den Beispieldaten des Prototyps):
+Lokal ohne Docker und ohne Anmeldung (Probebetrieb mit erfundenen Beispieldaten, Person links wählbar):
 
 ```bash
-cd backend && pip install -r requirements.txt && uvicorn app.main:app --reload
-# http://localhost:8000 – Person unten links wählbar; Tests: python -m pytest
+pip install -r requirements-dev.txt
+python -m meldesystem          # http://localhost:8080
+python -m pytest               # Tests
 ```
 
-### Anmeldung über authentik
+## Updates und Migrationen
+
+Der Aufbau der Datenbank steht in nummerierten Migrationen (`meldesystem/migrations/m0001_initial.py`, `m0002_raeume.py`, …).
+Beim Start werden fehlende Migrationen der Reihe nach angewendet, jede in einer eigenen Transaktion. Vorher wird die
+Datenbank nach `/data/backups/` gesichert (die letzten `BACKUP_KEEP`); schlägt eine Migration fehl, wird sie zurückgerollt
+und die App startet nicht. Update = neues Image ziehen und neu starten.
+
+```bash
+docker compose exec meldesystem python -m meldesystem.migrations status    # Stand anzeigen
+docker compose exec meldesystem python -m meldesystem.migrations upgrade   # ohne Neustart anwenden
+```
+
+Neue Migration: Datei `meldesystem/migrations/m0003_kurzname.py` mit einer Funktion `up(conn)` anlegen. Migrationen werden
+nie nachträglich geändert, nur ergänzt.
+
+## Aussehen
+
+Farben, Schrift (Kumbh Sans) und Logo wie auf [neu.treibhausdonaufeld.at](https://neu.treibhausdonaufeld.at/).
+Hell und dunkel wechseln automatisch mit der Systemeinstellung.
+
+## Anmeldung über authentik
 
 In authentik (`auth.treibhausdonaufeld.at`) einen OAuth2/OpenID-Provider mit Anwendung „meldesystem“ anlegen,
 Redirect-URI `PUBLIC_URL/auth/callback`, Scopes `openid email profile`. Client-ID und -Secret in `.env`, dazu
@@ -81,41 +81,42 @@ Organisations-API), den Nextcloud-Benutzernamen oder die Email einem Mitglied zu
 `HAUSMEISTEREI_GROUPS` ist (auch über eine übergeordnete Gruppe oder das `groups`-Claim von authentik), bekommt
 die Hausmeisterei-Ansicht. Mit `AUTH_ENABLED=false` läuft der Probebetrieb ohne Anmeldung: nie öffentlich betreiben.
 
-### Organisationsstruktur
+## Organisationsstruktur, Räume und Zuständigkeit
 
-`GET /api/v1/members` und `/api/v1/groups` von `ORG_API_URL` werden stündlich übernommen (Name, Gruppen mit Rolle,
-authentik-Name). Raumteams lassen sich Gruppen zuordnen (`RAUMTEAM_GROUPS`, Rolle `coordination` = Ansprechperson,
-`delegate` = Vertretung); was die Hausmeisterei unter „Ansprechpartner RT“ von Hand ändert, hat Vorrang.
-Die API liefert keine Top-Nummer, Email oder Matrix-ID: Die Matrix-ID entsteht aus `MATRIX_USER_TEMPLATE`, die Email
-kommt bei der Anmeldung aus authentik, die Top-Nummer aus `TOP_GROUP_REGEX` oder bei der ersten Meldung.
+Von `ORG_API_URL` werden stündlich `GET /api/v1/members` und `/api/v1/groups` übernommen: Name, authentik-Name,
+**Top-Nummer** (`top`), Gruppen mit Obergruppe und Rolle (`coordination`, `delegate`, `member`). Wer nicht mehr
+geliefert wird, bleibt für alte Meldungen erhalten, verliert aber alle Rechte.
 
-### Meldungen per Matrix und Email
+**Räume:** Die Spezifikation der API enthält (noch) keine Räume und keine Zuordnung Raum → Gruppe. Die Räume des Hauses
+kommen deshalb aus der Migration `m0002_raeume.py`; die zuständige Gruppe je Raum ergibt sich, mit absteigendem Vorrang, aus
 
-- **Matrix:** Ein Bot-Konto liest `MATRIX_ROOM`. Jede neue Nachricht wird eine Meldung (Ort wird aus dem Text erkannt),
+1. der Hausmeisterei unter „Räume & Zuständigkeit“ (von Hand, wird nie überschrieben),
+2. `GET /api/v1/rooms`, falls die API ihn künftig anbietet (wird bei jedem Abgleich probiert; neue Räume werden angelegt),
+3. `ROOM_GROUPS` in `.env`, z. B. `{"Werkstatt": "Raumteam Werkstatt"}`,
+4. automatisch: eine Gruppe, deren Name den Raum enthält („Raumteam Waschküche“ → Waschküche).
+
+**Ansprechperson** eines Raums ist die Koordination der zuständigen Gruppe, sonst eine Delegierte Person; die Hausmeisterei
+kann sie und eine Vertretung von Hand setzen. Sie wird über neue Meldungen in ihren Räumen informiert, sieht sie unter
+„Mein Bereich“ und steht in Emails an die HV als Kontakt für Termine. In Wohnung und Balkon ist es die meldende Person;
+Mitwohnende im selben Top sehen die Meldungen ihrer Wohnung.
+
+Die Matrix-ID entsteht aus `MATRIX_USER_TEMPLATE`, die Email kommt bei der Anmeldung aus authentik (oder `EMAIL_TEMPLATE`).
+
+## Meldungen per Matrix und Email
+
+- **Matrix:** Ein Bot-Konto liest `MATRIX_ROOM`. Jede neue Nachricht wird eine Meldung (Ort und Top werden aus dem Text erkannt),
   der Bot antwortet im Thread mit der Ticketnummer. Antworten im Thread, Antworten auf den Bot, Nachrichten mit einer
-  Ticketnummer und Fotos kurz nach der eigenen Nachricht landen bei der Meldung. Nachrichten der Hausmeisterei an
-  Personen gehen als Direktnachricht (oder per Email, je nach gewähltem Kontaktweg).
-- **Email:** Der Server liest das Postfach per IMAP (oder per `POST /api/inbound/email`). Emails bekannter Mitglieder
-  werden neue Meldungen (mit Eingangsbestätigung); unbekannte landen im Posteingang.
+  Ticketnummer und Fotos kurz nach der eigenen Nachricht landen bei der Meldung. Nachrichten an Personen gehen als
+  Direktnachricht (oder per Email, je nach gewähltem Kontaktweg).
+- **Email:** Das Postfach wird per IMAP gelesen (oder per `POST /api/inbound/email` mit `X-Inbound-Token`). Emails bekannter
+  Mitglieder werden neue Meldungen (mit Eingangsbestätigung); unbekannte landen im Posteingang.
 
-### Hausverwaltung nur per Email, alles bei der Meldung
+## Hausverwaltung nur per Email, alles bei der Meldung
 
 Jede Email an die HV trägt die Ticketnummer(n) im Betreff (`[07-2026-052]`), eine eigene Message-ID und verweist
 auf die bisherigen Emails der Meldung (ein Faden). Optional bekommt jede Email eine eigene Antwortadresse
 `hausmeisterei+07-2026-052@…` (`MAIL_PLUS_ADDRESSING=true`). Antworten der HV werden zugeordnet über
 In-Reply-To/References, die Plus-Adresse, die Ticketnummer im Betreff oder im Text. Bei gebündelten Emails bekommt
 jede Meldung ihren Absatz, die Vorgangsnummer der HV wird übernommen, der Stand springt auf „Gemeldet“.
-Was nicht zuzuordnen ist, steht im Posteingang und wird dort mit einem Klick einer Meldung zugeordnet; spätere
-Antworten im selben Faden landen dann von selbst dort.
-
-### Dateien im Server
-
-| Datei | Aufgabe |
-| --- | --- |
-| `backend/app/main.py` | HTTP, Anmeldung (authentik/OIDC), API, Auslieferung der Oberfläche |
-| `backend/app/store.py` | Meldungen, Sichtbarkeit und Rechte, Abgleich mit der Oberfläche, Zuordnung von HV-Antworten |
-| `backend/app/mailer.py` | SMTP-Versand mit Faden-Kopfzeilen, IMAP-Abruf und Zuordnung eingehender Emails |
-| `backend/app/matrix.py` | Matrix-Bot: Raum lesen, Meldungen anlegen, Direktnachrichten |
-| `backend/app/org.py` | Mitglieder und Gruppen aus `log.treibhausdonaufeld.at` |
-| `backend/app/worker.py` | Versand-Warteschlange, Nachfragen an MieterInnen, Info über geänderte Dringlichkeit |
-| `backend/app/db.py`, `config.py` | SQLite-Speicher, Einstellungen aus Umgebungsvariablen (siehe `.env.example`) |
+Was nicht zuzuordnen ist, steht im Posteingang und wird dort einer Meldung zugeordnet; spätere Antworten im selben
+Faden landen dann von selbst dort.

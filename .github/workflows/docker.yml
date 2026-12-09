@@ -18,10 +18,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r backend/requirements.txt pytest ruff
-      - run: ruff check backend
-      - run: python -m pytest backend/tests -q
-      - run: node --check prototyp/daten.js && node --check prototyp/app.js
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check meldesystem tests main.py
+      - run: python -m pytest -q
 
   image:
     needs: test

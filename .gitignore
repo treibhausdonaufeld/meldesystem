@@ -1,10 +1,10 @@
 # Echte Daten aus dem Haus (Namen, Mängel, Kontaktdaten): bleiben nur lokal
-prototyp/altbestand.js
+altbestand.js
 uebergabe/
 
-# Server: Datenbank, hochgeladene Dateien und Zugangsdaten
+# Datenbank, Sicherungen, hochgeladene Dateien, Sitzungen und Zugangsdaten
 data/
-backend/data/
+.nicegui/
 .env
 __pycache__/
 .pytest_cache/

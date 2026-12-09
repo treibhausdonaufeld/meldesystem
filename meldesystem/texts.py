@@ -1,0 +1,254 @@
+"""Textbausteine für Emails und Nachrichten, mit je drei Tonarten (Vorschläge zum Bearbeiten in der Oberfläche).
+
+Es antwortet kein Sprachmodell: Die Texte werden aus Bausteinen zusammengesetzt."""
+import re
+from datetime import datetime
+
+from .config import settings
+from .domain import TAG, datum, jetzt, vorname
+
+TOENE = ['sachlich und kurz', 'freundlich und ausführlich', 'mit Nachdruck']
+TOENE_MASSNAHME = ['sachlich und kurz', 'freundlich und ausführlich', 'mit Bitte um Rückmeldung']
+
+
+def link(tid: str) -> str:
+    return f'{settings.public_url}/meldung/{tid}'
+
+
+def satz(s: str) -> str:
+    s = re.sub(r'\s+', ' ', str(s or '')).strip()
+    return s if not s or s[-1] in '.!?…' else s + '.'
+
+
+def ort(t: dict) -> str:
+    from . import store
+    return f'Wohnung Top {t["top"]}' if t['room'] == 'Wohnung' and t.get('top') else (f'{t["room"]} Top {t["top"]}' if store.ist_top_ort(t['room']) and t.get('top') else t['room'])
+
+
+def gruss_hv(absender: str, v: int) -> str:
+    return f'{"Vielen Dank für Ihre Unterstützung und freundliche Grüße" if v == 1 else "Mit freundlichen Grüßen"}\n{absender}\nHausmeisterei Treibhaus Donaufeld'
+
+
+def letzte_hv(tid: str) -> str:
+    from . import store
+    e = [x for x in store.verlauf(tid) if x['kind'] == 'hv']
+    if not e:
+        return ''
+    zeilen = [z for z in e[-1]['text'].split('\n') if not z.startswith('Vorgangsnummer')]
+    return re.sub(r'^📞 Gespräch mit der Hausverwaltung[^:]*:\s*', '', ' '.join(zeilen))
+
+
+def hv_sammel(ts: list[dict], absender: str, v: int, nachfassen: bool = False) -> str:
+    from . import store
+    n = len(ts)
+
+    def nr(t):
+        return f'{t["id"]}{f" (Ihre Nummer: {t["hv_nr"]})" if t["hv_nr"] else ""}'
+
+    def punkt(t, i):
+        kopf = f'{f"{i + 1}. " if n > 1 else ""}{t["title"]} – {ort(t)} – Ticket {nr(t)}'
+        dring = ('Die Sache ist dringend und duldet keinen Aufschub. ' if v == 2 else 'Die Sache ist dringend. ') if t['urgency'] == 1 else \
+            ('Es eilt nicht, sollte aber nicht untergehen. ' if t['urgency'] == 3 and v == 1 else '')
+        frage = f'Gemeldet haben wir das am {datum(t["last_hv_action"] or t["created"])}. ' if nachfassen else f'Aufgefallen am {datum(t["created"])}. '
+        return f'{kopf}\n{"" if v == 0 else frage}{dring}{satz(t["description"] or t["title"])}\nAnsprechperson für Termine: {store.ansprech_text(t)}'
+
+    einer = n == 1
+    if nachfassen:
+        ein = [f'zu {"folgender Meldung" if einer else f"folgenden {n} Meldungen"} fehlt uns noch eine Rückmeldung. Bitte teilen Sie uns den Stand mit.',
+               f'wir möchten freundlich nachfragen, wie es um {"die folgende Meldung" if einer else f"die folgenden {n} Meldungen"} steht. Die betroffenen BewohnerInnen fragen bei uns nach, und wir würden ihnen gern eine Auskunft geben.',
+               f'trotz unserer Meldung haben wir zu {"folgendem Punkt" if einer else f"folgenden {n} Punkten"} bisher keine Antwort erhalten. Wir ersuchen Sie um eine Rückmeldung bis Ende dieser Woche.'][v]
+    else:
+        schaden = 'folgenden Schaden' if einer else f'folgende {n} Schäden bzw. Störungen'
+        ein = [f'wir melden {schaden} im Haus Treibhaus Donaufeld.',
+               f'im Namen der Hausmeisterei der Baugruppe Treibhaus Donaufeld {"möchten wir Ihnen einen Schaden melden" if einer else f"möchten wir Ihnen {n} Schäden bzw. Störungen melden"}. Die Einzelheiten haben wir unten zusammengestellt.',
+               f'wir melden {schaden} und ersuchen um rasche Bearbeitung.'][v]
+    eilig = [t['id'] for t in ts if t['urgency'] == 1]
+    if eilig and n > 1:
+        ein += f' Besonders dringend {"ist" if len(eilig) == 1 else "sind"} {" und ".join(eilig)}.'
+    schluss = ['Bitte nennen Sie in Ihrer Antwort unsere Ticketnummer und, falls vorhanden, Ihre Vorgangsnummer.',
+               'Damit wir Ihre Antwort richtig zuordnen können, bitten wir Sie, jeweils unsere Ticketnummer anzugeben und uns Ihre Vorgangsnummer mitzuteilen. Für Rückfragen stehen wir gern zur Verfügung.',
+               'Bitte bestätigen Sie den Eingang und nennen Sie uns je Ticketnummer Ihre Vorgangsnummer sowie einen voraussichtlichen Termin.'][v]
+    punkte = '\n\n'.join(punkt(t, i) for i, t in enumerate(ts))
+    return f'Sehr geehrte Damen und Herren,\n\n{ein}\n\n{punkte}\n\n{schluss}\n\n{gruss_hv(absender, v)}'
+
+
+def hv_einzel(t: dict, absender: str, v: int) -> str:
+    """Nachfrage zu einer Meldung, die die HV schon kennt."""
+    from . import store
+    nr = f'{t["id"]}{f" (Ihre Nummer: {t["hv_nr"]})" if t["hv_nr"] else ""}'
+    hv = letzte_hv(t['id'])
+    neues = [e for e in store.verlauf(t['id']) if e['kind'] == 'mieter' and e['at'] > t['created'] + 1]
+    stand = f'Von der betroffenen Person haben wir zuletzt am {datum(neues[-1]["at"])} gehört: {satz(neues[-1]["text"])}' if neues else \
+        f'Der Schaden besteht nach unserem Stand weiterhin: {satz(t["description"] or t["title"])}'
+    bezug = f' Ihre letzte Auskunft dazu war: „{satz(hv)}“' if hv else ''
+    bitte = ['Bitte teilen Sie uns den aktuellen Stand mit.',
+             'Wir würden uns freuen, wenn Sie uns kurz mitteilen, wie es weitergeht und wann mit einem Termin zu rechnen ist.',
+             'Da die Sache dringend ist, ersuchen wir um eine Rückmeldung bis morgen.' if t['urgency'] == 1 else 'Wir ersuchen um eine Rückmeldung bis Ende dieser Woche.'][v]
+    return (f'Sehr geehrte Damen und Herren,\n\nzu unserer Meldung {nr} „{t["title"]}“ ({ort(t)}) {"möchten wir uns noch einmal melden" if v == 1 else "melden wir uns erneut"}.{bezug}'
+            f'\n\n{stand}\n\nAnsprechperson für Termine: {store.ansprech_text(t)}\n\n{bitte}\n\n{gruss_hv(absender, v)}')
+
+
+def hv_betreff(ts: list[dict], nachfassen: bool = False) -> str:
+    if len(ts) == 1:
+        t = ts[0]
+        return f'{"Nachfrage: " if nachfassen else ""}{t["title"]} – {ort(t)} [{t["id"]}]'
+    return f'{"Nachfrage zu" if nachfassen else "Schadensmeldung:"} {len(ts)} Meldungen Treibhaus Donaufeld [{", ".join(t["id"] for t in ts)}]'
+
+
+def mieter(t: dict, absender: str, v: int) -> str:
+    from . import store
+    vor = store.melder(t)['vorname']
+    hv = letzte_hv(t['id'])
+    nr = f' (deren Nummer: {t["hv_nr"]})' if t['hv_nr'] else ''
+    if t['status'] == 'neu':
+        kern = [f'Deine Meldung {t["id"]} („{t["title"]}“) ist bei uns angekommen. Wir geben sie an die Hausverwaltung weiter.',
+                f'danke für Deine Meldung {t["id"]} („{t["title"]}“). Wir haben sie uns angesehen und geben sie in den nächsten Tagen an die Hausverwaltung weiter. Sobald wir von dort etwas hören, melden wir uns bei Dir.',
+                f'Deine Meldung {t["id"]} („{t["title"]}“) haben wir vorgemerkt{" und melden sie noch heute als dringend an die Hausverwaltung" if t["urgency"] == 1 else " und melden sie an die Hausverwaltung"}.'][v]
+    elif t['status'] == 'gemeldet':
+        kern = [f'kurzer Zwischenstand zu {t["id"]} („{t["title"]}“): Die Hausverwaltung ist informiert{nr}.{f" Letzte Auskunft: {satz(hv)}" if hv else " Eine Antwort haben wir noch nicht."}',
+                f'wir wollten Dir kurz sagen, wie es um {t["id"]} („{t["title"]}“) steht. Wir haben das an die Hausverwaltung gemeldet{f", dort läuft es unter der Nummer {t["hv_nr"]}" if t["hv_nr"] else ""}.'
+                f'{f" Die letzte Auskunft von dort: {satz(hv)}" if hv else " Bisher haben wir noch keine Antwort, wir fragen aber nach."} Wenn sich bei Dir etwas ändert, schreib uns gern über die Meldung.',
+                f'zu {t["id"]} („{t["title"]}“): Die Hausverwaltung hat die Meldung{nr}. Wir bleiben dran und melden uns, sobald wir mehr wissen.{f" Stand von dort: {satz(hv)}" if hv else ""}'][v]
+    else:
+        kern = [f'die Meldung {t["id"]} („{t["title"]}“) ist abgeschlossen.',
+                f'die Meldung {t["id"]} („{t["title"]}“) ist jetzt abgeschlossen. Sollte das Problem wieder auftreten, kannst Du die Meldung jederzeit wieder öffnen.',
+                f'wir haben {t["id"]} („{t["title"]}“) abgeschlossen. Passt etwas nicht, öffne die Meldung bitte wieder.'][v]
+    return f'Hallo {vor},\n\n{kern}\n\nLiebe Grüße\n{vorname(absender)} (Hausmeisterei)'
+
+
+def massnahme(t: dict, absender: str, wer: str, bis: str, was: str, v: int) -> str:
+    """{Vorname} wird beim Senden je Empfänger eingesetzt."""
+    bis = f' bis {bis}' if bis else ''
+    was = f' Geplant: {satz(was)}' if was else ''
+    kern = [f'zur Meldung {t["id"]} („{t["title"]}“): {wer} selbst darum{bis}.{was}',
+            f'gute Nachricht zur Meldung {t["id"]} („{t["title"]}“): Dafür müssen wir nicht auf die Hausverwaltung warten. {wer} selbst darum{bis}.{was} Sobald es erledigt ist, steht es in der Meldung.',
+            f'zur Meldung {t["id"]} („{t["title"]}“): {wer} selbst darum{bis}.{was} Passt das für Dich? Wenn etwas dagegen spricht oder wir vorher etwas wissen sollten, schreib uns bitte kurz über die Meldung.'][v % 3]
+    return f'Hallo {{Vorname}},\n\n{kern}\n\nLiebe Grüße\n{vorname(absender)} (Hausmeisterei)'
+
+
+def aufgabe(t: dict, an: dict, von: dict, was: str, bis_text: str, andere: list[str]) -> str:
+    from .domain import reihe
+    mit = f' Zusammen mit {reihe(andere)}.' if andere else ''
+    return (f'Hallo {vorname(an["name"])},\n\n{vorname(von["name"])} hat Dir die Meldung {t["id"]} („{t["title"]}“, {ort(t)}) übertragen{bis_text}.{mit}'
+            f'{chr(10) * 2 + "Was zu tun ist: " + satz(was) if was else ""}\n\nAlles Weitere steht in der Meldung:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
+def neu_im_bereich(t: dict, an: dict, gruppe: str, von: str) -> str:
+    return (f'Hallo {vorname(an["name"])},\n\n{von} hat eine Meldung für einen Raum gemacht, um den sich {gruppe} kümmert:\n\n'
+            f'{t["title"]} – {t["room"]}\n{satz(t["description"])}\n\nDu bist dafür als Ansprechperson eingetragen. Die Hausmeisterei kümmert sich um die Meldung; '
+            f'den Stand siehst Du hier:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
+def nachfrage(t: dict, an_vorname: str) -> str:
+    return (f'Hallo {an_vorname},\n\nam {datum(t["created"])} hast Du uns gemeldet: „{t["title"]}“ (Ticket {t["id"]}).\n\n'
+            f'Ist das Problem inzwischen gelöst? Sag es uns hier mit einem Klick:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
+def prio_geaendert(t: dict, an_vorname: str, alt: str, neu: str) -> str:
+    return (f'Hallo {an_vorname},\n\ndie Hausmeisterei hat die Dringlichkeit Deiner Meldung {t["id"]} („{t["title"]}“) geändert: von „{alt}“ auf „{neu}“.\n\n'
+            f'Wenn Du das anders siehst, schreib uns bitte über die Meldung:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
+def bestaetigung_email(t: dict, an_vorname: str) -> str:
+    return (f'Hallo {an_vorname},\n\ndanke für Deine Meldung. Sie ist bei der Hausmeisterei angekommen und hat die Nummer {t["id"]}.\n'
+            f'Du kannst einfach auf diese Email antworten, um etwas zu ergänzen.\n\nDen Stand siehst Du hier: {link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
+def bestaetigung_matrix(t: dict) -> str:
+    return f'Danke! Deine Meldung ist als {t["id"]} angelegt (Ort: {t["room"]}). Antworte in diesem Thread, um etwas zu ergänzen oder Fotos zu schicken. Stand: {link(t["id"])}'
+
+
+# ---------- Zusammenfassung des Verlaufs ----------
+_RAUS = re.compile(r'^(Sehr geehrte|Hallo|Liebe[rs]? |Guten |Ticket |Betrifft:|Ort:|Dringlichkeit:|Gemeldet am:|Ansprechperson|Kontakt:|─)')
+_ENDE = re.compile(r'^(Mit freundlichen|Vielen Dank|Liebe Grüße|Freundliche Grüße|Beste Grüße|Ihre Hausverwaltung|Deine Hausmeisterei)')
+
+
+def kern(text: str, n: int = 230) -> str:
+    """Kern eines Email- oder Nachrichtentexts: ohne Anrede, Gruß und Verwaltungszeilen."""
+    zeilen = []
+    for z in (x.strip() for x in str(text or '').split('\n')):
+        if not z:
+            continue
+        if _ENDE.match(z) or z.startswith('>') or re.match(r'^(Am .+ schrieb|On .+ wrote|-{2,}\s*Original)', z):
+            break
+        if not _RAUS.match(z):
+            zeilen.append(re.sub(r'^📞 Gespräch mit [^:]*:\s*', '', re.sub(r'\s*(Unsere\s+)?Vorgangsnummer( der HV)?\s*:\s*\S+\.?', '', z, flags=re.I)).strip())
+    s = re.sub(r'\s+', ' ', ' '.join(x for x in zeilen if x)).strip()
+    s = re.sub(r'^zu \d{2,3}-\d{4}-\d{3,}\s*(\([^)]*\))?\s*:\s*', '', s, flags=re.I)
+    s = s[:1].upper() + s[1:]
+    if len(s) > n:
+        k = s[:n]
+        p = k.rfind('. ')
+        s = k[:p + 1] if p > 80 else k.rsplit(' ', 1)[0] + ' …'
+    return s
+
+
+def zusammenfassung(t: dict) -> dict:
+    """Quintessenz, nächster Schritt und die wichtigsten Fäden (Nachricht und Reaktion darauf)."""
+    from . import store
+    m = store.melder(t)
+    lauf = store.verlauf(t['id'])
+    offen = t['status'] != 'erledigt'
+
+    def tage(a, b=None):
+        return max(0, round(((b or jetzt()) - a) / TAG))
+
+    def nach(n):
+        return 'am selben Tag' if n == 0 else 'nach 1 Tag' if n == 1 else f'nach {n} Tagen'
+
+    def inhalt(e):
+        d = store.dokument(e['document_id']) if e['document_id'] else None
+        return kern(d['body']) if d and kern(d['body']) else kern(e['text'])
+
+    def kurz(at):
+        return datetime.fromtimestamp(at).strftime('%d.%m.')
+
+    an_hv = [e for e in lauf if e['kind'] == 'hm' and 'an die Hausverwaltung' in e['text']]
+    hv_rein = [e for e in lauf if e['kind'] == 'hv']
+    faeden = []
+    for e in an_hv:
+        r = next((x for x in hv_rein if x['at'] >= e['at']), None)
+        f = {'tag': kurz(e['at']), 'titel': f'{e["who"].replace(" (Hausmeisterei)", "")} an die Hausverwaltung', 'inhalt': inhalt(e), 'art': 'raus'}
+        if r:
+            f['reaktion'] = {'titel': f'Hausverwaltung antwortet {nach(tage(e["at"], r["at"]))} ({kurz(r["at"])})', 'inhalt': inhalt(r)}
+        elif offen:
+            f['wartet'] = f'Noch keine Reaktion der Hausverwaltung, seit {tage(e["at"])} Tagen.'
+        faeden.append((e['at'], f))
+    for e in lauf:
+        if e['text'].startswith('📞'):
+            z = e['text'].split('\n')
+            faeden.append((e['at'], {'tag': kurz(e['at']), 'titel': z[0].lstrip('📞 ').rstrip(':'), 'inhalt': ' '.join(z[1:]), 'art': 'tel'}))
+        elif e['kind'] == 'mieter' and not e['text'].startswith('Meldung erstellt'):
+            faeden.append((e['at'], {'tag': kurz(e['at']), 'titel': f'{vorname(e["who"])} meldet sich', 'inhalt': inhalt(e), 'art': 'mieter'}))
+        elif e['text'].startswith('🧰'):
+            faeden.append((e['at'], {'tag': kurz(e['at']), 'titel': 'Hausmeisterei übernimmt', 'inhalt': e['text'].lstrip('🧰 ').replace('\n', ' '), 'art': 'hm'}))
+    faeden = [f for _, f in sorted(faeden, key=lambda x: x[0])]
+
+    saetze = [f'{m["name"]} hat am {kurz(t["created"])} gemeldet ({ort(t)}): {kern(t["description"] or t["title"], 170)}']
+    if not an_hv and not hv_rein:
+        saetze.append('Die Hausverwaltung weiß davon bisher nichts.')
+    else:
+        antw = [f for f in faeden if f.get('reaktion')]
+        saetze.append(f'Die Hausverwaltung ist{" seit " + kurz(an_hv[0]["at"]) if an_hv else ""} informiert'
+                      f'{f", wir haben {len(an_hv)}-mal geschrieben" if len(an_hv) > 1 else ""}'
+                      f'{" und sie hat geantwortet" if antw or hv_rein else ", eine Antwort fehlt noch"}.')
+        if hv_rein:
+            saetze.append(f'Ihre letzte Auskunft: {satz(inhalt(hv_rein[-1]))}')
+    offen_m = [x for x in store.massnahmen(t['id']) if not x['done_at']]
+    tage_hv = tage(t['last_hv_action']) if t['last_hv_action'] else None
+    if not offen:
+        saetze.append('Die Sache ist erledigt.')
+        naechst = 'Nichts mehr zu tun.'
+    elif offen_m:
+        saetze.append('Die Hausmeisterei kümmert sich jetzt selbst darum.')
+        naechst = f'{"; ".join(x["what"] or "Hausmeister machen das" for x in offen_m)}. Danach als erledigt abhaken und {m["vorname"]} Bescheid geben.'
+    elif t['status'] == 'neu':
+        saetze.append('Es liegt im Moment bei der Hausmeisterei: Die Meldung ist noch nicht weitergegeben.')
+        naechst = 'An die Hausverwaltung melden oder selbst erledigen („Hausmeister machen das“).'
+    elif tage_hv is not None and tage_hv > 7:
+        saetze.append(f'Es hängt an der Hausverwaltung: seit {tage_hv} Tagen ist nichts passiert.')
+        naechst = f'Bei der Hausverwaltung nachfragen{f" (deren Nummer: {t["hv_nr"]})" if t["hv_nr"] else ""} und um einen Termin bitten. {m["vorname"]} über den Stand informieren.'
+    else:
+        saetze.append('Die Hausverwaltung ist am Zug.')
+        naechst = f'Auf die Hausverwaltung warten{f" (deren Nummer: {t["hv_nr"]})" if t["hv_nr"] else ""}; ohne Nachricht in einigen Tagen nachfragen.'
+    return {'quintessenz': saetze, 'naechst': naechst, 'faeden': faeden}

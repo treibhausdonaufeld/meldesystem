@@ -1,11 +1,12 @@
 .git
+.github
 **/__pycache__
 **/.pytest_cache
 **/.ruff_cache
+**/.nicegui
 data
-backend/data
-backend/tests
-prototyp/altbestand.js
+tests
 docs
+uebergabe
 *.env
 .env*

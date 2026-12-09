@@ -5,9 +5,9 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "8000:8000"
+      - "8080:8080"
     volumes:
-      - meldesystem-daten:/data   # SQLite-Datenbank und hochgeladene Fotos/Dateien
+      - meldesystem-daten:/data   # SQLite-Datenbank, Sicherungen und hochgeladene Fotos/Dateien
 
 volumes:
   meldesystem-daten:
