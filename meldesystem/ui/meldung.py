@@ -1,14 +1,15 @@
 """Eine Meldung: Ansicht für die meldende Person (und Mitwohnende, Ansprechpersonen) und für die Hausmeisterei."""
-from datetime import datetime
+import json
+from datetime import datetime, timedelta
 
 from fastapi import Request
-from nicegui import ui
+from nicegui import app, ui
 
 from .. import store, texts
 from ..config import settings
-from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, KONTAKT, STATUS, datum, kb, reihe, vorname, zeit
-from .layout import dringlichkeit_chip, gw_chip, leer, live, seite, stand_chip
-from .mieter import ort_auswahl, zusatz_auswahl
+from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, KONTAKT, STATUS, WOCHENTAGE, datum, kb, reihe, vorname, zeit
+from .layout import drucken, dringlichkeit_chip, sofort, gw_chip, konfetti, leer, live, pill, seite, stand_chip
+from .mieter import dringlichkeit_wahl, kontakt_wahl, ort_auswahl, zusatz_auswahl
 
 ART_TEXT = {'mieter': 'Meldende Person', 'hm': 'Hausmeisterei', 'hv': 'Hausverwaltung', 'system': 'System'}
 ART_ICON = {'mieter': 'person', 'hm': 'handyman', 'hv': 'apartment', 'system': 'settings'}
@@ -37,22 +38,29 @@ def _esc(s: str) -> str:
     return html.escape(s or '')
 
 
-def verlauf_anzeigen(t: dict, hm: bool) -> None:
-    for e in reversed(store.verlauf(t['id'])):
-        if not hm and e['kind'] == 'system' and e['text'].startswith(('Email von Hand', 'Antwort der Hausverwaltung automatisch')):
-            continue
-        with ui.row().classes(f'verlauf-{e["kind"]} w-full q-pl-sm q-py-xs no-wrap items-start'):
-            ui.icon(ART_ICON.get(e['kind'], 'circle'), size='xs').classes('q-mt-xs').style('color: var(--icon)')
-            with ui.column().classes('gap-0 col'):
-                ui.label(f'{e["who"]} · {zeit(e["at"])}').classes('text-xs text-muted')
-                ui.label(e['text']).classes('text-sm').style('white-space: pre-wrap')
+def verlauf_anzeigen(t: dict, hm: bool, plus=None) -> None:
+    """Zeitleiste wie im Prototyp; oben der Knopf „Nächste Aktion“."""
+    with ui.element('ul').classes('timeline'):
+        if plus:
+            with ui.element('li').classes('plus-li no-print'):
+                plus()
+        for e in reversed(store.verlauf(t['id'])):
+            if not hm and e['kind'] == 'system' and e['text'].startswith(('Email von Hand', 'Antwort der Hausverwaltung automatisch')):
+                continue
+            d = datetime.fromtimestamp(e['at'])
+            with ui.element('li').classes(e['kind']):
+                with ui.element('div').classes('when'):
+                    ui.html(f'<span class="tag"><b>{WOCHENTAGE[d.weekday()]}., {d:%d.%m.%Y}</b> {d:%H:%M} Uhr</span>', sanitize=False)
+                    ui.label(e['who']).classes('wer')
+                ui.label(e['text']).classes('text')
                 if e['document_id'] and (hm or e['kind'] != 'hv'):
-                    ui.link('Email/Nachricht ansehen', '#').classes('text-xs').on('click.prevent', lambda did=e['document_id']: dokument_dialog(did))
+                    ui.link('✉️ Email/Nachricht ansehen', '#').classes('text-sm').on('click.prevent', lambda did=e['document_id']: dokument_dialog(did))
 
 
 def anhaenge_anzeigen(t: dict) -> None:
     an = store.anhaenge(t['id'])
     if not an:
+        ui.label('Noch keine Dateien.').classes('hint')
         return
     with ui.row().classes('gap-2'):
         for a in an:
@@ -63,29 +71,99 @@ def anhaenge_anzeigen(t: dict) -> None:
                     ui.chip(f'{a["name"]} ({kb(a["size"])})', icon='attach_file').props('outline')
 
 
-def kopf(t: dict) -> None:
-    m = store.melder(t)
-    with ui.row().classes('w-full items-start no-wrap gap-3'):
-        ui.label(store.raum_icon(t['room'])).classes('text-h4')
-        with ui.column().classes('gap-1 col'):
-            ui.label(t['title']).classes('text-h5 titel')
-            with ui.row().classes('gap-1 items-center'):
-                ui.label(t['id']).classes('text-muted text-sm')
-                stand_chip(t['status'])
+def kopieren(wert: str, text: str | None = None) -> None:
+    """Wert mit Kopier-Knopf (Telefonnummer, Matrix-ID, Email)."""
+    def los():
+        ui.clipboard.write(wert)
+        ui.notify(f'„{wert}“ kopiert.')
+    ui.label(f'{text or wert} 📋').classes('kopier').on('click', los).tooltip('Kopieren')
+
+
+def kopfkarte(t: dict) -> None:
+    with ui.element('div').classes(f'kopfkarte d{t["urgency"]}-rand' if t['status'] != 'erledigt' else 'kopfkarte ok-rand'):
+        ui.label(store.raum_icon(t['room'])).classes('ticket-icon gross')
+        with ui.column().classes('col gap-1').style('min-width: 240px'):
+            ui.html(f'<h1>{_esc(t["title"])}</h1>', sanitize=False)
+            with ui.row().classes('items-center gap-2'):
+                pill(t['id'], 'nr')
                 if t['status'] != 'erledigt':
                     dringlichkeit_chip(t['urgency'])
                 if t.get('warranty'):
                     gw_chip()
-    with ui.grid(columns='auto 1fr').classes('gap-x-4 gap-y-1 text-sm q-mt-sm'):
-        for k, v in [('Ort', t['room'] + (f', Top {t["top"]}' if store.ist_top_ort(t['room']) and t['top'] else '')),
-                     ('Zuständig', ', '.join(store.raum_gruppen(t['room']))),
-                     ('Gemeldet', f'von {m["name"]} am {datum(t["created"])}' + {'matrix': ' (über Matrix)', 'email': ' (per Email)'}.get(t['source'], '')),
-                     ('Ansprechperson', store.ansprech_text(t)), ('Erreichbar über', ', '.join(KONTAKT[k] for k in store.kontaktwege(t))),
-                     ('Zusätzlich informiert', reihe([z['name'] for z in store.zusatz_personen(t)])),
-                     ('Nummer der HV', t['hv_nr'])]:
-            if v:
-                ui.label(k).classes('text-muted')
-                ui.label(v)
+                ui.html(f'<span class="hint">Gemeldet am <b>{zeit(t["created"])}</b></span>', sanitize=False)
+        with ui.column().classes('items-end gap-1'):
+            ui.label('Aktueller Stand').classes('hint')
+            stand_chip(t['status']).style('font-size: 15.5px; padding: 6px 16px')
+
+
+def details_karte(t: dict, hm: bool, p: dict, bearbeiten=None) -> None:
+    m = store.melder(t)
+    with ui.column().classes('karte gap-0'):
+        with ui.element('div').classes('beschreibung'):
+            with ui.element('div').classes('b-kopf'):
+                ui.label('📝 Beschreibung').classes('col')
+                if bearbeiten:
+                    ui.button('✏️ Bearbeiten', on_click=bearbeiten).props('no-caps unelevated dense').classes('knopf q-px-sm no-print')
+            ui.label(t['description'] or t['title'])
+        with ui.element('div').classes('meta'):
+            def feld(k: str, inhalt) -> None:
+                with ui.element('div'):
+                    ui.label(k).classes('m-k')
+                    inhalt() if callable(inhalt) else ui.label(inhalt)
+            feld('Gemeldet von', f'{m["name"]}{" · Top " + t["top"] if t["top"] else ""}'
+                 + {'matrix': ' (über Matrix)', 'email': ' (per Email)'}.get(t['source'], ''))
+            feld('Ort', t['room'] + (f', Top {t["top"]}' if store.ist_top_ort(t['room']) and t['top'] else ''))
+            k = store.ansprech(t)
+
+            def ansprech():
+                ui.label(k.get('name') or '–')
+                if k.get('phone'):
+                    kopieren(k['phone'], f'Tel. {k["phone"]}')
+                if hm:
+                    ui.button('👤 ' + ('Andere Kontaktperson ändern' if t.get('alt_name') else 'Andere Kontaktperson angeben'),
+                              on_click=lambda: ansprech_dialog(t, p)).props('no-caps unelevated dense').classes('knopf q-px-sm q-mt-xs no-print')
+            feld('Ansprechperson für HV und Firmen', ansprech)
+
+            def wege():
+                for w in store.kontaktwege(t):
+                    if w == 'matrix' and m.get('matrix'):
+                        with ui.row().classes('gap-1 items-baseline'):
+                            ui.label('Matrix/Element:')
+                            kopieren(m['matrix'])
+                    elif w == 'email' and m.get('email'):
+                        with ui.row().classes('gap-1 items-baseline'):
+                            ui.label('Email:')
+                            kopieren(m['email'])
+                    else:
+                        ui.label(KONTAKT[w])
+            feld('Kontakt gewünscht per', wege)
+            gruppen = store.raum_gruppen(t['room'])
+            if gruppen:
+                feld('Zuständig', ', '.join(gruppen))
+            zusatz = store.zusatz_personen(t)
+            if zusatz:
+                feld('Zusätzlich informiert', reihe([z['name'] for z in zusatz]))
+            if t['hv_nr']:
+                feld('Nummer der HV', lambda: kopieren(t['hv_nr']))
+        if t['status'] == 'erledigt' and t['closed_at']:
+            wer = store.person(t['closed_by']) if t['closed_by'] else None
+            ui.label(f'🎉 {ERFOLG_SPRUECHE[hash(t["id"]) % len(ERFOLG_SPRUECHE)]}! Abgeschlossen{" von " + wer["name"] if wer else ""} am {datum(t["closed_at"])}'
+                     f'{": " + t["closed_note"] if t["closed_note"] else ""}').classes('erfolg q-pa-sm q-mt-md')
+
+
+def dateien_karte(t: dict, p: dict, als_hm: bool, darf: bool) -> None:
+    with ui.column().classes('karte gap-2'):
+        ui.label('Fotos und Dateien').classes('karte-titel')
+        anhaenge_anzeigen(t)
+        if darf:
+            ui.button('📎 Weitere Datei hochladen', on_click=lambda: dateien_dialog(t, p, als_hm)).props('no-caps flat').classes('drop no-print')
+
+
+def oberleiste(zurueck: str) -> None:
+    with ui.row().classes('w-full items-center q-mb-md no-print'):
+        ui.button('← Zurück zur Übersicht', on_click=lambda: ui.navigate.to(zurueck)).props('no-caps unelevated dense').classes('knopf q-px-md')
+        ui.space()
+        ui.button('🖨 PDF / Drucken', on_click=drucken).props('no-caps unelevated dense').classes('knopf q-px-md')
 
 
 @ui.page('/meldung/{tid}')
@@ -100,45 +178,76 @@ def meldung_seite(request: Request, tid: str):
         hm = store.ist_hm(p)
         if hm:
             store.als_gesehen(t)
+        # Hausmeisterei sieht die Bearbeitung, außer sie schaut im Modus „Meine Meldungen“ auf eine eigene Meldung
+        als_hm = hm and (app.storage.user.get('modus', 'hm') == 'hm' or not store.gehoert_zu(t, p['id']))
 
         @ui.refreshable
         def inhalt():
             x = store.meldung(tid)
-            if hm:
-                hm_ansicht(x, p, inhalt.refresh)
+            oberleiste('/hm' if als_hm else '/')
+            kopfkarte(x)
+            if als_hm:
+                hm_ansicht(x, p)
             else:
-                mieter_ansicht(x, p, inhalt.refresh)
+                mieter_ansicht(x, p)
         inhalt()
-        live(inhalt.refresh)
+        live(inhalt.refresh, 1)
 
 
 # ---------- meldende Person ----------
-def mieter_ansicht(t: dict, p: dict, neu) -> None:
+def mieter_ansicht(t: dict, p: dict) -> None:
     eigen = store.gehoert_zu(t, p['id']) or store.wohnt_mit(t, p)
-    with ui.card().classes('w-full q-pa-md'):
-        kopf(t)
-        if t['description']:
-            ui.label(t['description']).classes('q-mt-md').style('white-space: pre-wrap')
-        anhaenge_anzeigen(t)
-        if t['status'] == 'erledigt' and t['closed_at']:
-            ui.label(f'{ERFOLG_SPRUECHE[hash(t["id"]) % len(ERFOLG_SPRUECHE)]}! Abgeschlossen am {datum(t["closed_at"])}.').classes('erfolg q-pa-sm q-mt-md')
-    if eigen:
-        with ui.row().classes('gap-2'):
-            if store.bearbeitbar(t):
-                ui.button('Bearbeiten', icon='edit', on_click=lambda: bearbeiten_dialog(t, p)).props('outline no-caps')
-            if t['status'] != 'erledigt':
-                ui.button('Ist erledigt', icon='check', on_click=lambda: erledigt_dialog(t, p)).props('unelevated color=positive no-caps')
-            else:
-                ui.button('Wieder öffnen', icon='replay', on_click=lambda: oeffnen_dialog(t, p)).props('outline no-caps')
-            ui.button('Fotos hinzufügen', icon='add_a_photo', on_click=lambda: dateien_dialog(t, p, False)).props('outline no-caps')
-        with ui.card().classes('w-full q-pa-md'):
-            ui.label('Nachricht an die Hausmeisterei').classes('text-weight-bold')
-            notiz = ui.textarea(placeholder='Neues, Termine, Rückfragen …').props('outlined autogrow').classes('w-full')
-            ui.button('Senden', icon='send', on_click=lambda: (store.notiz_an_hm(t, p, notiz.value), ui.notify('Gesendet.')) if (notiz.value or '').strip() else None
+    with ui.element('div').classes('zweispaltig w-full q-mt-md'):
+        with ui.column().classes('gap-4 min-w-0'):
+            details_karte(t, False, p, (lambda: bearbeiten_dialog(t, p)) if eigen and store.bearbeitbar(t) else None)
+            dateien_karte(t, p, False, eigen)
+
+            def plus():
+                with ui.button(icon='add').props('round unelevated color=primary size=lg aria-label="Nächste Aktion"').classes('plus'):
+                    with ui.menu():
+                        ui.menu_item('💬 Nachricht an die Hausmeisterei', on_click=lambda: notiz_dialog(t, p))
+                        ui.menu_item('📎 Fotos oder Dateien hinzufügen', on_click=lambda: dateien_dialog(t, p, False))
+                        if t['status'] != 'erledigt':
+                            ui.menu_item('✅ Problem ist gelöst', on_click=lambda: erledigt_dialog(t, p))
+                ui.label('Nächste Aktion').classes('text-weight-bold text-muted')
+            ui.label('Verlauf').classes('text-h6 text-weight-bold q-mt-md')
+            verlauf_anzeigen(t, False, plus if eigen else None)
+        with ui.column().classes('gap-4 min-w-0'):
+            if eigen:
+                if t['status'] != 'erledigt':
+                    with ui.column().classes('karte ask gap-2'):
+                        ui.label('Ist das Problem gelöst?').classes('karte-titel')
+                        ui.label('Dann schließ die Meldung ab. Die Hausmeisterei bekommt Bescheid.').classes('hint')
+                        ui.button('✅ Ja, ist erledigt', on_click=lambda: erledigt_dialog(t, p)).props('unelevated color=positive no-caps').classes('gross')
+                else:
+                    with ui.column().classes('karte gap-2'):
+                        ui.label('Doch nicht gelöst?').classes('karte-titel')
+                        ui.button('Wieder öffnen', icon='replay', on_click=lambda: oeffnen_dialog(t, p)).props('unelevated no-caps').classes('knopf')
+                with ui.column().classes('karte gap-2'):
+                    ui.label('Kontakt zur Hausmeisterei').classes('karte-titel')
+                    notiz = ui.textarea(placeholder='Neues, Termine, Rückfragen …').props('outlined autogrow').classes('w-full')
+                    ui.button('📝 Notiz senden', on_click=lambda: (store.notiz_an_hm(t, p, notiz.value), ui.notify('Gesendet.'))
+                              if (notiz.value or '').strip() else None).props('unelevated color=primary no-caps')
+                if store.bearbeitbar(t):
+                    with ui.column().classes('karte gap-2'):
+                        ui.label('Meldung bearbeiten').classes('karte-titel')
+                        ui.label('Solange die Meldung noch nicht weitergegeben ist, kannst Du alles ändern.').classes('hint')
+                        ui.button('✏️ Bearbeiten', on_click=lambda: bearbeiten_dialog(t, p)).props('unelevated no-caps').classes('knopf')
+            with ui.column().classes('karte gap-1'):
+                ui.label('Nachfragen').classes('karte-titel')
+                ui.label('Solange die Meldung offen ist, fragen wir Dich alle zwei Wochen, ob das Problem gelöst ist.' if t['status'] != 'erledigt'
+                         else 'Die Meldung ist abgeschlossen, es kommen keine Nachfragen mehr.').classes('hint')
+
+
+def notiz_dialog(t: dict, p: dict) -> None:
+    with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 520px; max-width: 100%'):
+        ui.label('Nachricht an die Hausmeisterei').classes('text-h6')
+        notiz = ui.textarea(placeholder='Neues, Termine, Rückfragen …').props('outlined autogrow').classes('w-full')
+        with ui.row():
+            ui.button('Senden', on_click=lambda: (store.notiz_an_hm(t, p, notiz.value), dlg.close()) if (notiz.value or '').strip() else None
                       ).props('unelevated color=primary no-caps')
-    with ui.card().classes('w-full q-pa-md'):
-        ui.label('Verlauf').classes('text-weight-bold')
-        verlauf_anzeigen(t, False)
+            ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
+    dlg.open()
 
 
 def bearbeiten_dialog(t: dict, p: dict) -> None:
@@ -147,15 +256,16 @@ def bearbeiten_dialog(t: dict, p: dict) -> None:
         titel = ui.input('Titel', value=t['title']).props('outlined').classes('w-full')
         text = ui.textarea('Beschreibung', value=t['description']).props('outlined autogrow').classes('w-full')
         ort = ui.select(ort_auswahl(), label='Ort', value=t['room'], with_input=True).props('outlined').classes('w-full')
-        dring = ui.radio({n: d['lang'] for n, d in DRINGLICHKEIT.items()}, value=t['urgency']).props('dense')
+        ui.label('Wie dringend ist es?').classes('feld-label')
+        dring = dringlichkeit_wahl(t['urgency'], gesperrt=bool(t['prio_locked']))
         if t['prio_locked']:
-            dring.disable()
-            ui.label('Die Dringlichkeit hat die Hausmeisterei festgelegt.').classes('text-xs text-muted')
-        kontakt = ui.select(KONTAKT, value=store.kontaktwege(t), multiple=True, label='Erreichbar über').props('outlined dense use-chips').classes('w-full')
+            ui.label('Die Dringlichkeit hat die Hausmeisterei festgelegt.').classes('hint')
+        ui.label('Erreichbar über').classes('feld-label')
+        kontakt = kontakt_wahl(store.kontaktwege(t))
         zusatz = zusatz_auswahl(t['reporter_id'], t.get('zusatz') or [])
         with ui.row():
-            ui.button('Speichern', on_click=lambda: (store.mieter_bearbeiten(t, p, titel.value, text.value, ort.value, dring.value, kontakt.value, zusatz.value or []),
-                                                     dlg.close())).props('unelevated color=primary no-caps')
+            ui.button('Speichern', on_click=lambda: (store.mieter_bearbeiten(t, p, titel.value, text.value, ort.value, dring['v'], kontakt['v'] or ['email'],
+                                                                          zusatz.value or []), dlg.close())).props('unelevated color=primary no-caps')
             ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
     dlg.open()
 
@@ -164,8 +274,13 @@ def erledigt_dialog(t: dict, p: dict) -> None:
     with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 480px; max-width: 100%'):
         ui.label('Ist das Problem gelöst?').classes('text-h6')
         notiz = ui.input('Was ist passiert? (freiwillig)').props('outlined').classes('w-full')
+
+        def ja():
+            store.abschliessen_durch_melder(t, p, notiz.value)
+            dlg.close()
+            konfetti()
         with ui.row():
-            ui.button('Ja, abschließen', on_click=lambda: (store.abschliessen_durch_melder(t, p, notiz.value), dlg.close())).props('unelevated color=positive no-caps')
+            ui.button('Ja, abschließen', on_click=ja).props('unelevated color=positive no-caps')
             ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
     dlg.open()
 
@@ -187,7 +302,7 @@ def dateien_dialog(t: dict, p: dict, als_hm: bool) -> None:
 
         async def hoch(e):
             dateien.append((await e.file.read(), e.file.name, e.file.content_type or 'application/octet-stream'))
-        ui.upload(multiple=True, auto_upload=True, on_upload=hoch, max_file_size=settings.max_upload_mb * 1024 * 1024).props('flat bordered').classes('w-full')
+        ui.upload(multiple=True, auto_upload=True, on_upload=hoch, max_file_size=settings.max_upload_mb * 1024 * 1024).props('flat').classes('drop-up')
 
         def fertig():
             if dateien:
@@ -203,66 +318,101 @@ def dateien_dialog(t: dict, p: dict, als_hm: bool) -> None:
 
 
 # ---------- Hausmeisterei ----------
-def hm_ansicht(t: dict, p: dict, neu) -> None:
-    with ui.row().classes('w-full gap-4 items-start'):
-        with ui.column().classes('col-12 col-md gap-3'):
-            with ui.card().classes('w-full q-pa-md'):
-                kopf(t)
-                if t['description']:
-                    ui.label(t['description']).classes('q-mt-md').style('white-space: pre-wrap')
-                anhaenge_anzeigen(t)
-                if t['closed_by']:
-                    wer = store.person(t['closed_by'])
-                    ui.label(f'Abgeschlossen von {wer["name"] if wer else "?"} am {datum(t["closed_at"])}{": " + t["closed_note"] if t["closed_note"] else ""}').classes('erfolg q-pa-sm q-mt-sm')
-            erstmeldung = not store.hv_nachricht_raus(t)
-            gleiche = [x for x in store.meldungen("WHERE status<>'erledigt' AND trade=? AND id<>?", (t['trade'], t['id']))]
-            with ui.row().classes('gap-2 items-center'):
-                if erstmeldung:
-                    ui.button('An die Hausverwaltung melden', icon='send', on_click=lambda: hv_dialog([t], p)).props('unelevated color=primary no-caps')
-                else:
-                    ui.button('Nachricht an die Hausverwaltung', icon='send', on_click=lambda: hv_dialog([t], p)).props('unelevated color=primary no-caps')
-                    if gleiche:
-                        # Bündeln erst nach der Erstmeldung (Beschluss Hausmeistereitreffen)
-                        ui.button(f'Alle {len(gleiche) + 1} für {t["trade"]} bündeln', icon='engineering',
-                                  on_click=lambda: hv_dialog([store.meldung(t['id']), *gleiche], p)).props('outline no-caps')
-                ui.button(f'Nachricht an {store.melder(t)["vorname"]}', icon='chat', on_click=lambda: melder_dialog(t, p)).props('outline no-caps')
-                ui.button('Hausmeister machen das', icon='handyman', on_click=lambda: massnahme_dialog(t, p)).props('outline no-caps')
-                with ui.button('An die Reinigung weiterleiten', icon='cleaning_services').props('outline no-caps disable'):
-                    ui.tooltip('Kommt später: eigene Meldeliste für die Reinigung')
-                ui.button('Gespräch eintragen', icon='call', on_click=lambda: gespraech_dialog(t, p)).props('outline no-caps')
-                ui.button('Nachricht an weitere', icon='forward_to_inbox', on_click=lambda: weitere_dialog(t, p)).props('outline no-caps')
-                ui.button('Dateien', icon='attach_file', on_click=lambda: dateien_dialog(t, p, True)).props('flat no-caps')
-            if erstmeldung:
-                ui.label('Erstmeldung an die Hausverwaltung. Bündeln mit anderen Meldungen ist erst nach dem Versand möglich. '
-                         'Das Weiterleiten an die Reinigung kommt später.').classes('text-xs text-muted')
+def hm_ansicht(t: dict, p: dict) -> None:
+    erstmeldung = not store.hv_nachricht_raus(t)
+    gleiche = store.meldungen("WHERE status<>'erledigt' AND trade=? AND id<>?", (t['trade'], t['id']))
+
+    def buendeln():
+        hv_dialog([store.meldung(t['id']), *gleiche], p)
+    with ui.element('div').classes('zweispaltig w-full q-mt-md'):
+        with ui.column().classes('gap-4 min-w-0'):
+            details_karte(t, True, p, lambda: beschreibung_dialog(t, p))
+            dateien_karte(t, p, True, True)
             zusammenfassung_karte(t)
-            with ui.card().classes('w-full q-pa-md'):
-                ui.label('Verlauf').classes('text-weight-bold')
-                verlauf_anzeigen(t, True)
-        with ui.column().classes('col-12 col-md-4 gap-3'):
+
+            def plus():
+                with ui.button(icon='add').props('round unelevated color=primary size=lg aria-label="Nächste Aktion"').classes('plus'):
+                    with ui.menu():
+                        ui.menu_item('✉️ ' + ('An die Hausverwaltung melden' if erstmeldung else 'Nachricht an die Hausverwaltung'), on_click=lambda: hv_dialog([t], p))
+                        if not erstmeldung and gleiche:
+                            ui.menu_item(f'🧑‍🔧 Alle {len(gleiche) + 1} für {t["trade"]} bündeln', on_click=buendeln)
+                        ui.menu_item(f'💬 Nachricht an {store.melder(t)["vorname"]}', on_click=lambda: melder_dialog(t, p))
+                        ui.menu_item('🧰 Hausmeister machen das', on_click=lambda: massnahme_dialog(t, p))
+                        ui.menu_item('📞 Gespräch eintragen', on_click=lambda: gespraech_dialog(t, p))
+                        ui.menu_item('📨 Nachricht an weitere', on_click=lambda: weitere_dialog(t, p))
+                        ui.menu_item('📎 Datei hinzufügen', on_click=lambda: dateien_dialog(t, p, True))
+                ui.label('Nächste Aktion').classes('text-weight-bold text-muted')
+            with ui.row().classes('w-full items-center q-mt-md'):
+                ui.label('Verlauf').classes('text-h6 text-weight-bold')
+                ui.space()
+                ui.button('✨ Zusammenfassung erstellen', on_click=lambda: zusammenfassung_dialog(t, p)).props('no-caps unelevated dense').classes('knopf q-px-md no-print')
+            verlauf_anzeigen(t, True, plus)
+        with ui.column().classes('gap-4 min-w-0'):
             einstellungen_karte(t, p)
-            ansprech_karte(t, p)
+            with ui.column().classes('karte gap-2'):
+                ui.label('🧑‍🔧 Gewerk').classes('karte-titel')
+                ui.select(GEWERKE, value=t['trade'] if t['trade'] in GEWERKE else 'Sonstiges',
+                          on_change=lambda e: store.feld_setzen(t, 'trade', e.value, p)).props('outlined dense').classes('w-full')
+                if not erstmeldung and gleiche:
+                    # Bündeln erst nach der Erstmeldung (Beschluss Hausmeistereitreffen)
+                    ui.button(f'Alle {len(gleiche) + 1} für {t["trade"]} bündeln', icon='engineering', on_click=buendeln
+                              ).props('unelevated no-caps dense').classes('knopf q-px-md')
+            with ui.column().classes('karte gap-2'):
+                ui.label('✉️ Nachrichten').classes('karte-titel')
+                if erstmeldung:
+                    ui.button('An die Hausverwaltung melden', icon='send', on_click=lambda: hv_dialog([t], p)).props('unelevated color=primary no-caps').classes('gross')
+                    ui.label('Erstmeldung an die Hausverwaltung. Bündeln mit anderen Meldungen ist erst nach dem Versand möglich.').classes('hint')
+                else:
+                    ui.button('Nachricht an die Hausverwaltung', icon='send', on_click=lambda: hv_dialog([t], p)).props('unelevated color=primary no-caps').classes('gross')
+                with ui.row().classes('gap-2'):
+                    ui.button(f'💬 An {store.melder(t)["vorname"]}', on_click=lambda: melder_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
+                    ui.button('📨 An weitere', on_click=lambda: weitere_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
+                    ui.button('📞 Gespräch', on_click=lambda: gespraech_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
             massnahmen_karte(t, p)
             followup_karte(t, p)
+            weitere_angaben_karte(t, p)
             gespraeche = store.gespraeche(t['id'])
             if gespraeche:
-                with ui.card().classes('w-full q-pa-md'):
-                    ui.label('Gesprächsprotokoll').classes('text-weight-bold')
+                with ui.column().classes('karte gap-1'):
+                    ui.label('📞 Gesprächsprotokoll').classes('karte-titel')
                     for g in gespraeche:
-                        ui.label(f'{datum(g["at"])} · {g["by_name"]} mit {g["partner"] or g["partner_kind"]}').classes('text-xs text-muted')
+                        ui.label(f'{datum(g["at"])} · {g["by_name"]} mit {g["partner"] or g["partner_kind"]}').classes('hint')
                         ui.label(g['text']).classes('text-sm').style('white-space: pre-wrap')
 
 
+def wahlknopf(text: str, art: str, an: bool, on_click) -> None:
+    ui.label(text).classes(f'wahlknopf {art}' + (' on' if an else '')).props('role=button tabindex=0').on('click', lambda: (on_click(), sofort()))
+
+
 def einstellungen_karte(t: dict, p: dict) -> None:
-    with ui.card().classes('w-full q-pa-md gap-2'):
-        ui.label('Bearbeitung').classes('text-weight-bold')
-        ui.select(STATUS, label='Stand', value=t['status'], on_change=lambda e: store.stand_setzen(t, e.value, p)).props('outlined dense').classes('w-full')
-        ui.select({n: d['lang'] for n, d in DRINGLICHKEIT.items()}, label='Dringlichkeit', value=t['urgency'],
-                  on_change=lambda e: store.dringlichkeit_setzen(t, e.value, p)).props('outlined dense').classes('w-full')
-        if t['prio_change_at']:
-            ui.label(f'{store.melder(t)["vorname"]} wird in 2 Minuten über die neue Dringlichkeit informiert.').classes('text-xs text-muted')
-        ui.select(GEWERKE, label='Gewerk', value=t['trade'] if t['trade'] in GEWERKE else 'Sonstiges',
-                  on_change=lambda e: store.feld_setzen(t, 'trade', e.value, p)).props('outlined dense').classes('w-full')
+    """Bearbeitungsstand wie im Prototyp: Dringlichkeit, Gewährleistung und Stand als große Knöpfe; Karte in der Farbe der Dringlichkeit."""
+    with ui.column().classes(f'stand-karte d{t["urgency"]}-rand gap-2'):
+        ui.label('📌 Bearbeitungsstand').classes('karte-titel')
+        ui.label('Dringlichkeit').classes('text-weight-bold')
+        with ui.element('div').classes('wahl'):
+            for n, d in DRINGLICHKEIT.items():
+                wahlknopf(f'{n}. {d["kurz"]}', f'd{n}', t['urgency'] == n, lambda n=n: store.dringlichkeit_setzen(t, n, p) if n != t['urgency'] else None)
+        ui.label(f'{store.melder(t)["vorname"]} wird in 2 Minuten über die neue Dringlichkeit informiert.' if t['prio_change_at'] else
+                 f'Nach einer Änderung bekommt {store.melder(t)["vorname"]} 2 Minuten später automatisch eine Nachricht und kann die Dringlichkeit '
+                 'nicht mehr selbst ändern.').classes('hint')
+        ui.label('Gewährleistung').classes('text-weight-bold q-mt-sm')
+        wahlknopf('🛡️ Gewährleistung GU', 'gw', bool(t.get('warranty')), lambda: store.gewaehrleistung_setzen(t, not t.get('warranty'), p))
+        ui.label('Fällt unter die Gewährleistung des Generalunternehmers, Reparatur bis Ende Juni 2029. Keine Erinnerungen an die SAG.'
+                 if t.get('warranty') else 'Markieren, wenn der Mangel unter die Gewährleistung des Generalunternehmers fällt (Reparatur bis Ende Juni 2029).'
+                 ).classes('hint')
+        ui.label('Stand der Bearbeitung').classes('text-weight-bold q-mt-sm')
+
+        def stand(k: str):
+            if k != t['status'] and store.stand_setzen(t, k, p) and k == 'erledigt':
+                konfetti()
+        with ui.element('div').classes('wahl'):
+            for k, v in STATUS.items():
+                wahlknopf(v, f'st-{k}', t['status'] == k, lambda k=k: stand(k))
+
+
+def weitere_angaben_karte(t: dict, p: dict) -> None:
+    with ui.column().classes('karte gap-2'):
+        ui.label('Weitere Angaben').classes('karte-titel')
         ui.select(ort_auswahl(), label='Ort', value=t['room'], with_input=True,
                   on_change=lambda e: store.feld_setzen(t, 'room', e.value, p)).props('outlined dense').classes('w-full')
         hvnr = ui.input('Nummer der HV', value=t['hv_nr']).props('outlined dense').classes('w-full')
@@ -271,31 +421,33 @@ def einstellungen_karte(t: dict, p: dict) -> None:
             tage = ui.number('HV-Erinnerung nach Tagen', value=t['hv_reminder_days'], min=1, max=90).props('outlined dense').classes('col')
             tage.on('blur', lambda: store.feld_setzen(t, 'hv_reminder_days', int(tage.value or 7), p, f'Erinnerung an die HV nach {int(tage.value or 7)} Tagen.'))
             ui.switch('Pause', value=bool(t['hv_reminder_paused']), on_change=lambda e: store.hv_erinnerung_pausieren(t, e.value, p))
-        ui.switch('🛡️ Gewährleistung GU', value=bool(t.get('warranty')), on_change=lambda e: store.gewaehrleistung_setzen(t, e.value, p))
-        ui.label('Fällt unter die Gewährleistung des Generalunternehmers, Reparatur bis Ende Juni 2029. Keine Erinnerungen an die SAG.'
-                 if t.get('warranty') else 'Markieren, wenn der Mangel unter die Gewährleistung des Generalunternehmers fällt (Reparatur bis Ende Juni 2029).'
-                 ).classes('text-xs text-muted')
-        ui.button('Beschreibung ändern', icon='edit', on_click=lambda: beschreibung_dialog(t, p)).props('flat dense no-caps')
 
 
-def ansprech_karte(t: dict, p: dict) -> None:
-    """Ansprechperson für HV und Firmen, mit alternativer Kontaktperson nur für diese Meldung."""
-    with ui.card().classes('w-full q-pa-md gap-2'):
-        ui.label('Ansprechperson für HV und Firmen').classes('text-weight-bold')
+def ansprech_dialog(t: dict, p: dict) -> None:
+    """Alternative Kontaktperson nur für diese Meldung (z. B. wenn die meldende Person verreist ist)."""
+    with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 520px; max-width: 100%'):
+        ui.label('Ansprechperson für HV und Firmen').classes('text-h6')
         ui.label(store.ansprech_text(t)).classes('text-sm')
         if t.get('alt_name'):
             ui.checkbox(f'Alternative Kontaktperson {"aktiv" if t["alt_active"] else "deaktiviert"}: {t["alt_name"]}', value=bool(t['alt_active']),
                         on_change=lambda e: store.alt_kontakt_aktiv(t, e.value, p)).props('dense')
-        with ui.expansion('Andere Kontaktperson ändern' if t.get('alt_name') else 'Andere Kontaktperson angeben', icon='person').classes('w-full text-sm'):
-            namen = [x['name'] for x in store.mitglieder()]
-            name = ui.select(namen, value=t.get('alt_name') or None, label='Name aus dem Haus oder frei eintippen', with_input=True,
-                             new_value_mode='add-unique').props('outlined dense').classes('w-full')
-            tel = ui.input('Telefon (bei Personen aus dem Haus automatisch)', value=t.get('alt_phone') or '').props('outlined dense').classes('w-full')
-            with ui.row():
-                ui.button('Speichern', on_click=lambda: store.alt_kontakt_setzen(t, name.value, tel.value or '', p) if (name.value or '').strip()
-                          else ui.notify('Bitte einen Namen angeben.', type='warning')).props('unelevated color=primary no-caps dense')
-                if t.get('alt_name'):
-                    ui.button('Entfernen', on_click=lambda: store.alt_kontakt_entfernen(t, p)).props('flat no-caps dense')
+        namen = [x['name'] for x in store.mitglieder()]
+        name = ui.select(namen, value=t.get('alt_name') or None, label='Name aus dem Haus oder frei eintippen', with_input=True,
+                         new_value_mode='add-unique').props('outlined dense').classes('w-full')
+        tel = ui.input('Telefon (bei Personen aus dem Haus automatisch)', value=t.get('alt_phone') or '').props('outlined dense').classes('w-full')
+
+        def speichern():
+            if not (name.value or '').strip():
+                ui.notify('Bitte einen Namen angeben.', type='warning')
+                return
+            store.alt_kontakt_setzen(t, name.value, tel.value or '', p)
+            dlg.close()
+        with ui.row():
+            ui.button('Speichern', on_click=speichern).props('unelevated color=primary no-caps')
+            if t.get('alt_name'):
+                ui.button('Entfernen', on_click=lambda: (store.alt_kontakt_entfernen(t, p), dlg.close())).props('flat no-caps')
+            ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
+    dlg.open()
 
 
 def beschreibung_dialog(t: dict, p: dict) -> None:
@@ -315,8 +467,8 @@ def beschreibung_dialog(t: dict, p: dict) -> None:
 
 def zusammenfassung_karte(t: dict) -> None:
     z = texts.zusammenfassung(t)
-    with ui.card().classes('w-full q-pa-md bg-tint'):
-        ui.label('Auf einen Blick').classes('text-weight-bold')
+    with ui.column().classes('karte gap-1 bg-tint'):
+        ui.label('Auf einen Blick').classes('karte-titel')
         for s in z['quintessenz']:
             ui.label(s).classes('text-sm')
         ui.label(f'Nächster Schritt: {z["naechst"]}').classes('text-sm text-weight-bold q-mt-xs')
@@ -331,12 +483,50 @@ def zusammenfassung_karte(t: dict) -> None:
                         ui.label(f'↳ {f["wartet"]}').classes('text-muted')
 
 
+def zusammenfassung_dialog(t: dict, p: dict) -> None:
+    """Zusammenfassung als bearbeitbares Blatt: kopieren, als Textdatei, drucken oder an Personen weiterleiten."""
+    leute = [x['name'] for x in store.mitglieder()]
+    with ui.dialog().props('maximized-on-mobile') as dlg, ui.card().classes('q-pa-md gap-2').style('width: 760px; max-width: 100%'):
+        ui.label('✨ Zusammenfassung').classes('text-h6')
+        ui.label('Aus dem Verlauf erstellt. Du kannst alles ändern, bevor Du sie weitergibst.').classes('hint')
+        text = ui.textarea(value=texts.zusammenfassung_text(t)).props('outlined autogrow').classes('w-full').style('font-size: 15px')
+
+        def drucken_blatt():
+            ui.run_javascript(f'const w = window.open(""); w.document.title = {json.dumps("Zusammenfassung " + t["id"])};'
+                              'const pre = w.document.createElement("pre"); pre.style.cssText = "white-space:pre-wrap;font:15px system-ui;margin:24px";'
+                              f'pre.textContent = {json.dumps(text.value)}; w.document.body.appendChild(pre); w.print();')
+        with ui.row().classes('gap-2'):
+            ui.button('📋 Kopieren', on_click=lambda: (ui.clipboard.write(text.value), ui.notify('Kopiert.'))).props('no-caps unelevated dense').classes('knopf q-px-md')
+            ui.button('⬇ Als Textdatei', on_click=lambda: ui.download.content(text.value, f'Zusammenfassung-{t["id"]}.txt', 'text/plain')
+                      ).props('no-caps unelevated dense').classes('knopf q-px-md')
+            ui.button('🖨 Drucken', on_click=drucken_blatt).props('no-caps unelevated dense').classes('knopf q-px-md')
+        ui.separator()
+        ui.label('Weiterleiten').classes('text-weight-bold')
+        an = ui.select(leute, label='An Personen aus dem Haus (Matrix oder Email) oder Email-Adressen', multiple=True, with_input=True,
+                       new_value_mode='add-unique').props('outlined dense use-chips').classes('w-full')
+        betreff = ui.input('Betreff', value=f'Zusammenfassung {t["id"]}: {t["title"]}').props('outlined dense').classes('w-full')
+
+        def senden():
+            if not an.value:
+                ui.notify('Bitte mindestens eine Person oder Adresse angeben.', type='warning')
+                return
+            n = store.zusammenfassung_weiterleiten(t, list(an.value), betreff.value, text.value, p)
+            ui.notify(f'An {n} {"Person" if n == 1 else "Empfänger*innen"} gesendet.' if n else 'Niemand gefunden.', type='positive' if n else 'warning')
+            if n:
+                dlg.close()
+        with ui.row():
+            ui.button('Senden', icon='send', on_click=senden).props('unelevated color=primary no-caps')
+            ui.button('Schließen', on_click=dlg.close).props('flat no-caps')
+    dlg.open()
+
+
 def massnahmen_karte(t: dict, p: dict) -> None:
     ms = store.massnahmen(t['id'])
-    if not ms:
-        return
-    with ui.card().classes('w-full q-pa-md gap-1'):
-        ui.label('Hausmeister machen das').classes('text-weight-bold')
+    with ui.column().classes('karte gap-2'):
+        ui.label('🧰 Maßnahmen').classes('karte-titel')
+        ui.button('🧰 Hausmeister machen das', on_click=lambda: massnahme_dialog(t, p)).props('unelevated color=primary no-caps').classes('gross')
+        with ui.button('🧹 An die Reinigung weiterleiten').props('unelevated no-caps disable').classes('knopf'):
+            ui.tooltip('Kommt später: eigene Meldeliste für die Reinigung')
         for m in ms:
             wer = reihe([(store.person(i) or {}).get('name', '') for i in m['assignees'].split(',') if i])
             ui.checkbox(f'{wer or m["by_name"]}: {m["what"] or "kümmert sich"}{", bis " + zeit(m["due"]) if m["due"] else ""}', value=bool(m['done_at']),
@@ -347,8 +537,8 @@ def followup_karte(t: dict, p: dict) -> None:
     fs = [f for f in store.followups(t['id']) if not f['done_at']]
     if not fs:
         return
-    with ui.card().classes('w-full q-pa-md gap-1'):
-        ui.label('Warten auf Antwort').classes('text-weight-bold')
+    with ui.column().classes('karte gap-1'):
+        ui.label('⏳ Warten auf Antwort').classes('karte-titel')
         for f in fs:
             with ui.row().classes('items-center no-wrap w-full'):
                 ui.label(f'{f["recipient"]} (seit {datum(f["at"])})').classes('col text-sm')
@@ -365,8 +555,9 @@ def ton_editor(erzeugen, toene: list[str]) -> ui.textarea:
     return text
 
 
-def hv_dialog(ts: list[dict], p: dict, nachfassen: bool | None = None) -> None:
-    """Email an die Hausverwaltung: eine oder mehrere Meldungen, mit Anhängen."""
+def hv_dialog(ts: list[dict], p: dict, nachfassen: bool | None = None, gewerk: str | None = None) -> None:
+    """Email an die Hausverwaltung: eine oder mehrere Meldungen, mit Anhängen und zusätzlich hochgeladenen Dateien.
+    Mit gewerk: Vorlage „bitte N Meldungen bei einem Termin erledigen“, ein Block je Meldung."""
     e = store.einstellungen()
     if nachfassen is None:
         nachfassen = all(t['hv_mail_sent'] for t in ts)
@@ -375,8 +566,11 @@ def hv_dialog(ts: list[dict], p: dict, nachfassen: bool | None = None) -> None:
         an = ui.input('An', value=e['hvEmail']).props('outlined dense').classes('w-full')
         if not e['hvEmail']:
             ui.label('HV_EMAIL ist nicht gesetzt: bitte die Adresse der Hausverwaltung eintragen.').classes('hinweis q-pa-xs text-xs')
-        betreff = ui.input('Betreff', value=texts.hv_betreff(ts, nachfassen)).props('outlined dense').classes('w-full')
-        if len(ts) == 1 and nachfassen:
+        betreff = ui.input('Betreff', value=texts.gewerk_betreff(gewerk, len(ts)) if gewerk else texts.hv_betreff(ts, nachfassen)
+                           ).props('outlined dense').classes('w-full')
+        if gewerk:
+            text = ui.textarea(value=texts.gewerk_mail(gewerk, ts, p['name'])).props('outlined autogrow').classes('w-full')
+        elif len(ts) == 1 and nachfassen:
             text = ton_editor(lambda v: texts.hv_einzel(ts[0], p['name'], v), texts.TOENE)
         else:
             text = ton_editor(lambda v: texts.hv_sammel(ts, p['name'], v, nachfassen), texts.TOENE)
@@ -387,6 +581,20 @@ def hv_dialog(ts: list[dict], p: dict, nachfassen: bool | None = None) -> None:
             for a in alle:
                 ui.checkbox(f'{a["name"]} ({kb(a["size"])}, {a["ticket_id"]})', value=a['id'] in auswahl,
                             on_change=lambda ev, aid=a['id']: auswahl.add(aid) if ev.value else auswahl.discard(aid)).props('dense')
+        extra = ui.column().classes('gap-0')
+
+        async def dazu(ev):
+            try:
+                a = store.anhang_speichern(None, await ev.file.read(), ev.file.name, ev.file.content_type or 'application/octet-stream', p['name'])
+            except ValueError as f:
+                ui.notify(str(f), type='negative')
+                return
+            auswahl.add(a['id'])
+            with extra:
+                ui.checkbox(f'{a["name"]} ({kb(a["size"])}, zusätzlich)', value=True,
+                            on_change=lambda e2, aid=a['id']: auswahl.add(aid) if e2.value else auswahl.discard(aid)).props('dense')
+        ui.upload(label='📎 Weitere Datei hochladen', multiple=True, auto_upload=True, on_upload=dazu,
+                  max_file_size=settings.max_upload_mb * 1024 * 1024).props('flat').classes('drop-up')
         tage = ui.number('Erinnern, wenn keine Antwort kommt, nach Tagen', value=7, min=1, max=60).props('outlined dense').classes('w-full').style('max-width: 360px')
 
         def senden():
@@ -461,6 +669,9 @@ def massnahme_dialog(t: dict, p: dict) -> None:
         wer = ui.select({**hm, **leute}, label='Wer?', value=[p['id']] if p['id'] in leute else [], multiple=True, with_input=True).props('outlined dense use-chips').classes('w-full')
         was = ui.input('Was ist geplant?').props('outlined dense').classes('w-full')
         bis = ui.input('Bis wann?').props('outlined dense type=datetime-local').classes('w-full')
+        with ui.row().classes('gap-2'):
+            for name, wann in schnellwahl():
+                ui.label(name).classes('chip').on('click', lambda w=wann: bis.set_value(w.strftime('%Y-%m-%dT%H:%M')))
         ziele = {t['reporter_id']: f'{m["name"]} (hat gemeldet)'}
         if k.get('id') and k['id'] not in ziele:
             ziele[k['id']] = f'{k["name"]} ({k.get("rolle")})'
@@ -483,6 +694,16 @@ def massnahme_dialog(t: dict, p: dict) -> None:
             ui.button('Eintragen', on_click=speichern).props('unelevated color=primary no-caps')
             ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
     dlg.open()
+
+
+def schnellwahl(jetzt: datetime | None = None) -> list[tuple[str, datetime]]:
+    """Schnellwahl für „Bis wann?“: heute Abend, morgen, Samstag, in einer Woche."""
+    j = (jetzt or datetime.now()).replace(second=0, microsecond=0)
+    heute = j.replace(hour=18, minute=0)
+    morgen = (j + timedelta(days=1)).replace(hour=10, minute=0)
+    samstag = (j + timedelta(days=(5 - j.weekday()) % 7 or 7)).replace(hour=10, minute=0)
+    woche = (j + timedelta(days=7)).replace(hour=18, minute=0)
+    return [x for x in [('Heute 18:00', heute if heute > j else None), ('Morgen 10:00', morgen), ('Samstag 10:00', samstag), ('In 1 Woche', woche)] if x[1]]
 
 
 def _bis_ts(v: str | None) -> float | None:

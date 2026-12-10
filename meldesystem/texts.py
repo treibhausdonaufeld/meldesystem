@@ -264,3 +264,46 @@ def zusammenfassung(t: dict) -> dict:
         saetze.append('Die Hausverwaltung ist am Zug.')
         naechst = f'Auf die Hausverwaltung warten{f" (deren Nummer: {t["hv_nr"]})" if t["hv_nr"] else ""}; ohne Nachricht in einigen Tagen nachfragen.'
     return {'quintessenz': saetze, 'naechst': naechst, 'faeden': faeden}
+
+
+LINIE = '─' * 40
+
+
+def gewerk_betreff(gewerk: str, n: int) -> str:
+    return f'Treibhaus Donaufeld: {gewerk}, bitte {"eine Meldung" if n == 1 else f"{n} Meldungen"} bei einem Termin erledigen'
+
+
+def gewerk_mail(gewerk: str, ts: list[dict], absender: str) -> str:
+    """Kommt ohnehin eine Firma ins Haus: alle offenen Meldungen eines Gewerks in einer Email, je Meldung ein Block."""
+    from . import store
+    n = len(ts)
+
+    def block(t: dict, i: int) -> str:
+        return (f'{LINIE}\nMeldung {i + 1} von {n}\n{t["title"]} – {ort(t)}\nTicket {t["id"]}{f" (Ihre Nummer: {t["hv_nr"]})" if t["hv_nr"] else ""}'
+                f'\nAufgefallen am {datum(t["created"])}{", dringend" if t["urgency"] == 1 else ""}\n{satz(t["description"] or t["title"])}'
+                f'\nAnsprechperson für Termine: {store.ansprech_text(t)}')
+    bloecke = '\n\n'.join(block(t, i) for i, t in enumerate(ts))
+    return (f'Sehr geehrte Damen und Herren,\n\nwir haben erfahren, dass für das Gewerk „{gewerk}“ ein Termin im Haus ansteht. Bei uns '
+            f'{"ist dazu eine weitere Meldung" if n == 1 else f"sind dazu {n} Meldungen"} offen. Wir bitten Sie, die Firma damit gleich mitzubeauftragen, '
+            f'damit sie nur einmal anfahren muss.\n\n{bloecke}\n{LINIE}\n\nFür Terminabsprachen kann die Firma die jeweils genannte Ansprechperson direkt anrufen. '
+            f'Bitte geben Sie in Ihrer Antwort unsere Ticketnummern an.\n\nVielen Dank und freundliche Grüße\n{absender}\nHausmeisterei Treibhaus Donaufeld')
+
+
+def zusammenfassung_text(t: dict) -> str:
+    """Zusammenfassung als Blatt zum Bearbeiten, Kopieren, Drucken oder Weiterleiten."""
+    from . import store
+    from .domain import DRINGLICHKEIT, STATUS
+    z = zusammenfassung(t)
+    zeilen = [f'Meldung {t["id"]}: {t["title"]}', f'{ort(t)} · {STATUS[t["status"]]} · {DRINGLICHKEIT[t["urgency"]]["lang"]}'
+              + (f' · Nummer der HV: {t["hv_nr"]}' if t['hv_nr'] else ''), f'Ansprechperson: {store.ansprech_text(t)}', '',
+              'Auf einen Blick', *[f'• {x}' for x in z['quintessenz']], '', f'Nächster Schritt: {z["naechst"]}']
+    if z['faeden']:
+        zeilen += ['', 'Verlauf in Kürze']
+        for f in z['faeden']:
+            zeilen.append(f'{f["tag"]} {f["titel"]}: {f["inhalt"]}')
+            if f.get('reaktion'):
+                zeilen.append(f'   ↳ {f["reaktion"]["titel"]}: {f["reaktion"]["inhalt"]}')
+            if f.get('wartet'):
+                zeilen.append(f'   ↳ {f["wartet"]}')
+    zeilen += ['', f'Stand: {datetime.now():%d.%m.%Y, %H:%M} · Meldesystem Treibhaus Donaufeld']
+    return '\n'.join(zeilen)

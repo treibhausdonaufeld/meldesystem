@@ -1103,6 +1103,53 @@ def sammel_gewaehrleistung(ids: list[str], an: bool, von: dict) -> int:
     return n
 
 
+def anhang_zahlen() -> dict[str, int]:
+    """Anzahl der Anhänge je Meldung, für die Listen (📎 n)."""
+    return {r['ticket_id']: r['n'] for r in get_db().q('SELECT ticket_id, COUNT(*) n FROM attachments WHERE ticket_id IS NOT NULL GROUP BY ticket_id')}
+
+
+def sammel_stand(ids: list[str], neu: str, von: dict) -> int:
+    return sum(stand_setzen(t, neu, von) for t in filter(None, map(meldung, ids)))
+
+
+def sammel_dringlichkeit(ids: list[str], neu: int, von: dict) -> int:
+    n = 0
+    for t in filter(None, map(meldung, ids)):
+        if t['urgency'] != neu:
+            dringlichkeit_setzen(t, neu, von)
+            n += 1
+    return n
+
+
+def sammel_gewerk(ids: list[str], gewerk: str, von: dict) -> int:
+    n = 0
+    for t in filter(None, map(meldung, ids)):
+        if t['trade'] != gewerk:
+            feld_setzen(t, 'trade', gewerk, von)
+            n += 1
+    return n
+
+
+def zusammenfassung_weiterleiten(t: dict, an: list[str], betreff: str, text: str, von: dict) -> int:
+    """Zusammenfassung an Personen aus dem Haus (Matrix oder Email) oder an Email-Adressen; ohne Erinnerung."""
+    n = 0
+    with get_db().tx():
+        for ziel in an:
+            ziel = ziel.strip()
+            p = person_nach_name(ziel) or (person_nach_email(ziel) if '@' in ziel and not ziel.startswith('@') else None)
+            if p:
+                nachricht_an_person(t, p, betreff, text, von, f'Zusammenfassung an {p["name"]} gesendet.')
+            elif '@' in ziel and not ziel.startswith('@'):
+                dok = dokument_anlegen('email', settings.mail_from, ziel, betreff, text, [t['id']], autor_id=von['id'])
+                eintrag(t['id'], hm_name(von), 'hm', f'Zusammenfassung per Email an {ziel} gesendet.', dok)
+            else:
+                continue
+            n += 1
+        if n:
+            bump()
+    return n
+
+
 def csv_export(ts: list[dict]) -> str:
     import csv
     import io

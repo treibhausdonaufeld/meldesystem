@@ -1,4 +1,5 @@
 """Rahmen jeder Seite: Kopf mit Logo, Navigation, Personenwahl (nur ohne Anmeldung) und Aktualisierung."""
+import html
 from contextlib import contextmanager
 from typing import Callable, Iterator
 
@@ -8,7 +9,7 @@ from nicegui import app, ui
 from .. import store
 from ..auth import aktuelle_person
 from ..config import settings
-from ..domain import DRINGLICHKEIT, STATUS_KURZ, jetzt
+from ..domain import DRINGLICHKEIT, STATUS, STATUS_KURZ, jetzt
 from . import theme
 
 
@@ -16,15 +17,34 @@ class Weiterleitung(Exception):
     pass
 
 
-def _nav_eintrag(ziel: str, icon: str, text: str, aktiv: str, zahl: int = 0) -> None:
-    with ui.item(on_click=lambda: ui.navigate.to(ziel)).classes('aktiv' if aktiv == ziel else '').props('clickable dense'):
-        with ui.item_section().props('avatar'):
-            ui.icon(icon).style('color: var(--icon)')
-        with ui.item_section():
-            ui.item_label(text)
-        if zahl:
-            with ui.item_section().props('side'):
-                ui.badge(str(zahl)).props('rounded color=primary')
+def _nav(ziel: str, emoji: str, text: str, pfad: str, zahl: int = 0, alarm: bool = False, neu: int = 0) -> None:
+    aktiv = pfad == ziel or (ziel != '/' and pfad.startswith(ziel + '/') and ziel != '/hm')
+    with ui.link(target=ziel).classes('nav-item' + (' on' if aktiv else '')):
+        ui.label(emoji)
+        ui.label(text).classes('nav-text')
+        if neu:  # neue Meldungen zuerst, die Gesamtzahl steht auf der Seite
+            ui.label(f'{neu} neu').classes('count neu')
+        elif zahl:
+            ui.label(str(zahl)).classes('count alert' if alarm else 'count')
+
+
+def _modus(pfad: str, hm: bool) -> str:
+    """Hausmeisterei-Ansicht oder „Meine Meldungen“: nach der Seite, bei einer Meldung wie zuletzt."""
+    if not hm:
+        return 'meine'
+    if pfad.startswith('/hm'):
+        modus = 'hm'
+    elif pfad in ('/', '/neu', '/bereich'):
+        modus = 'meine'
+    else:
+        modus = app.storage.user.get('modus', 'hm')
+    app.storage.user['modus'] = modus
+    return modus
+
+
+def initialen(name: str) -> str:
+    teile = [x for x in name.split() if x[:1].isalpha()]
+    return ''.join(x[0] for x in teile[:2]).upper() or '?'
 
 
 def _personenwahl(p: dict) -> None:
@@ -36,14 +56,17 @@ def _personenwahl(p: dict) -> None:
         app.storage.user['dev_uid'] = e.value
         ui.navigate.reload()
 
-    ui.label('Ausprobieren als').classes('text-xs text-muted q-mt-md q-px-md')
-    ui.select(leute, value=p['id'] if p['id'] in leute else None, with_input=True, on_change=wechseln).props('dense outlined options-dense').classes('q-px-md w-full')
+    with ui.column().classes('dev-box gap-1 w-full'):
+        ui.html('<b>Nur im Probebetrieb</b>', sanitize=False)
+        ui.label('Ohne Anmeldung: Personen sind wählbar' + (', alle Beispieldaten sind erfunden.' if settings.seed_examples else '.'))
+        ui.label('Angemeldet als:')
+        ui.select(leute, value=p['id'] if p['id'] in leute else None, with_input=True, on_change=wechseln).props('dense outlined options-dense').classes('w-full bg-surface')
 
 
 def _push_karte(p: dict) -> None:
     """Push bei „dringend“ über Matrix; Nachtruhe stellt jede Person der Hausmeisterei selbst ein."""
     stunden = {h: f'{h:02d}:00' for h in range(24)}
-    with ui.expansion('🔔 Push', value=True).classes('w-full q-px-sm text-sm'):
+    with ui.column().classes('nav-box gap-1 w-full'):
         ui.label('Push bei „dringend“').classes('text-weight-bold')
 
         def speichern(an=None, von=None, bis=None):
@@ -78,49 +101,49 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
         return
     hm = store.ist_hm(p)
     pfad = request.url.path
+    modus = _modus(pfad, hm)
     ui.page_title(f'{titel} · Meldesystem Treibhaus Donaufeld')
-    with ui.header().classes('kopf items-center q-px-md q-py-sm gap-3'):
-        ui.button(icon='menu', on_click=lambda: drawer.toggle()).props('flat round dense').style('color: var(--ink)')
-        theme.logo()
-        ui.label('Meldesystem').classes('text-subtitle1 text-weight-bold gt-xs').style('color: var(--ink)')
+    with ui.header().classes('kopf items-center q-px-md gap-3 no-print'):
+        ui.button(icon='menu', on_click=lambda: ui.run_javascript("document.querySelector('.rahmen').classList.toggle('nav-offen')")
+                  ).props('flat round dense color=white').classes('lt-md').props('aria-label="Menü"')
+        theme.logo(kopf=True)
+        ui.label('Meldesystem').classes('titel-kopf gt-xs')
         ui.space()
-        ui.button('Melden', icon='add', on_click=lambda: ui.navigate.to('/neu')).props('unelevated color=primary rounded no-caps').classes('rund')
-    with ui.left_drawer(value=True).props('width=260 breakpoint=900 bordered') as drawer:
-        with ui.column().classes('w-full gap-0 q-pt-sm'):
-            with ui.row().classes('q-px-md q-pb-sm items-center no-wrap'):
-                ui.icon('account_circle', size='md').style('color: var(--icon)')
-                with ui.column().classes('gap-0'):
-                    ui.label(p['name']).classes('text-weight-bold')
-                    ui.label(' · '.join(x for x in [f'Top {p["top"]}' if p.get('top') else '', 'Hausmeisterei' if hm else ''] if x)).classes('text-xs text-muted')
-            with ui.list().classes('w-full q-px-sm'):
-                _nav_eintrag('/', 'inbox', 'Meine Meldungen', pfad, len(store.faellige_nachfragen(p)))
-                _nav_eintrag('/neu', 'add_circle_outline', 'Neue Meldung', pfad)
-                if store.kontakt_gruppen(p['id']):
-                    _nav_eintrag('/bereich', 'meeting_room', 'Mein Bereich', pfad)
-                if hm:
-                    ui.separator().classes('q-my-sm')
-                    ui.item_label('Hausmeisterei').props('header').classes('text-xs text-muted q-py-xs')
-                    _nav_eintrag('/hm', 'dashboard', 'Alle Meldungen', pfad, store.get_db().wert("SELECT COUNT(*) FROM tickets WHERE seen_hm=0 AND status<>'erledigt'", (), 0))
-                    _nav_eintrag('/hm/hv', 'send', 'An HV melden', pfad, store.get_db().wert("SELECT COUNT(*) FROM tickets WHERE status='neu'", (), 0))
-                    _nav_eintrag('/hm/posteingang', 'mark_email_unread', 'Posteingang', pfad, store.get_db().wert('SELECT COUNT(*) FROM inbox WHERE processed=0', (), 0))
-                    _nav_eintrag('/hm/erinnerungen', 'notifications', 'Erinnerungen', pfad,
-                                 len(store.faellige_hv_erinnerungen()) + len(store.faellige_weitere()) + int(store.gw_erinnerung_faellig()))
-                    _nav_eintrag('/hm/raeume', 'apartment', 'Räume & Zuständigkeit', pfad)
-                    _nav_eintrag('/hm/versand', 'outbox', 'Versand', pfad)
+        if settings.auth_enabled:
+            ui.button(icon='logout', on_click=lambda: ui.navigate.to('/auth/logout')).props('flat round dense color=white aria-label="Abmelden"').tooltip('Abmelden')
+        ui.label(initialen(p['name'])).classes('avatar').tooltip(p['name'] + (f' · Top {p["top"]}' if p.get('top') else ''))
+    with ui.element('div').classes('rahmen'):
+        with ui.element('aside').classes('nc-nav'):
             if hm:
+                with ui.element('div').classes('modus'):
+                    ui.link('Meine Meldungen', '/').classes('on' if modus == 'meine' else '')
+                    ui.link('Hausmeisterei', '/hm').classes('on' if modus == 'hm' else '')
+            if modus == 'hm':
+                db = store.get_db()
+                _nav('/hm', '🗂️', 'Alle Meldungen', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status<>'erledigt'", (), 0),
+                     neu=db.wert("SELECT COUNT(*) FROM tickets WHERE seen_hm=0 AND status<>'erledigt'", (), 0))
+                _nav('/hm/hv', '✉️', 'An HV melden', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status='neu'", (), 0), alarm=True)
+                _nav('/hm/posteingang', '📬', 'Posteingang HV', pfad, db.wert('SELECT COUNT(*) FROM inbox WHERE processed=0', (), 0), alarm=True)
+                _nav('/hm/erinnerungen', '⏰', 'Erinnerungen', pfad,
+                     len(store.faellige_hv_erinnerungen()) + len(store.faellige_weitere()) + int(store.gw_erinnerung_faellig()), alarm=True)
+                _nav('/hm/gewerke', '🧑‍🔧', 'Gewerke bündeln', pfad)
+                _nav('/hm/raeume', '🏘️', 'Räume & Zuständigkeit', pfad)
+                _nav('/hm/versand', '📤', 'Versand', pfad)
                 _push_karte(p)
+            else:
+                ui.link('+ Neue Meldung', '/neu').classes('neu-knopf')
+                eigene = [t for t in store.meldungen_von(p) if t['status'] != 'erledigt']
+                _nav('/', '🗂️', 'Meine Meldungen', pfad, len(eigene) or len(store.faellige_nachfragen(p)), alarm=bool(store.faellige_nachfragen(p)))
+                if store.kontakt_gruppen(p['id']):
+                    _nav('/bereich', '🏠', 'Mein Bereich', pfad)
             if settings.dev_mode:
                 _personenwahl(p)
-            ui.space()
-            if settings.auth_enabled:
-                ui.button('Abmelden', icon='logout', on_click=lambda: ui.navigate.to('/auth/logout')).props('flat no-caps').classes('q-ma-md')
-    if nur_hm and not hm:
-        ui.label('Diese Seite ist nur für die Hausmeisterei.').classes('fehler q-pa-md')
-        yield None
-        return
-    if settings.dev_mode:
-        ui.label('Probebetrieb ohne Anmeldung: Personen sind wählbar' + (', alle Beispieldaten sind erfunden.' if settings.seed_examples else '.')).classes('hinweis q-px-md q-py-xs text-sm w-full')
-    yield p
+        with ui.element('main').classes('inhalt').on('click', js_handler="() => document.querySelector('.rahmen').classList.remove('nav-offen')"):
+            if nur_hm and not hm:
+                ui.label('Diese Seite ist nur für die Hausmeisterei.').classes('fehler q-pa-md')
+                yield None
+                return
+            yield p
 
 
 def live(neu_zeichnen: Callable[[], None], sekunden: float = 3) -> None:
@@ -133,21 +156,57 @@ def live(neu_zeichnen: Callable[[], None], sekunden: float = 3) -> None:
             stand['v'] = v
             neu_zeichnen()
     ui.timer(sekunden, pruefen)
+    ui.context.client.__dict__.setdefault('_live', []).append(pruefen)
+
+
+def sofort() -> None:
+    """Nach einer Aktion gleich neu zeichnen, statt auf die nächste Abfrage zu warten."""
+    for pruefen in ui.context.client.__dict__.get('_live', []):
+        pruefen()
 
 
 # ---------- kleine Bausteine ----------
-def dringlichkeit_chip(n: int) -> None:
+KONFETTI = """(() => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const f = ['🎉','✨','🎊','⭐','💚','💜'];
+for (let i = 0; i < 44; i++) { const s = document.createElement('span'); s.textContent = f[i % f.length]; s.className = 'konfetti';
+s.style.left = Math.random() * 100 + 'vw'; s.style.animationDelay = Math.random() * .7 + 's'; s.style.fontSize = (16 + Math.random() * 18) + 'px';
+document.body.appendChild(s); setTimeout(() => s.remove(), 3600); } })()"""
+
+
+def konfetti() -> None:
+    ui.run_javascript(KONFETTI)
+
+
+def drucken() -> None:
+    ui.run_javascript('window.print()')
+
+
+def pill(text: str, art: str = '') -> ui.label:
+    return ui.label(text).classes(f'pill {art}')
+
+
+def dringlichkeit_chip(n: int, lang: bool = False) -> ui.label:
     d = DRINGLICHKEIT.get(n, DRINGLICHKEIT[2])
-    ui.chip(d['kurz'], icon={1: 'priority_high', 2: 'schedule', 3: 'hourglass_empty'}[n]).props(f'dense outline color={d["farbe"]}')
+    return pill(f'{n}. {d["kurz"]}' if lang else d['kurz'], f'd{n}')
 
 
-def stand_chip(status: str) -> None:
-    farbe = {'neu': 'warning', 'gemeldet': 'primary', 'erledigt': 'positive'}[status]
-    ui.chip(STATUS_KURZ[status]).props(f'dense color={farbe} text-color=white' if status != 'gemeldet' else 'dense color=primary text-color=white')
+def stand_chip(status: str, lang: bool = True) -> ui.label:
+    return pill((STATUS if lang else STATUS_KURZ)[status], f's-{status}')
 
 
-def gw_chip() -> None:
-    ui.chip('🛡️ Gewährleistung GU').props('dense color=purple-7 text-color=white')
+def gw_chip() -> ui.label:
+    return pill('🛡️ Gewährleistung GU', 'gw')
+
+
+def titel(text: str, sub: str = '') -> None:
+    ui.html(f'<h1 class="seitentitel">{html.escape(text)}</h1>', sanitize=False)
+    if sub:
+        ui.label(sub).classes('sub')
+
+
+def knopf(text: str, on_click=None, icon: str | None = None, primaer: bool = False) -> ui.button:
+    """Pillenknopf wie im Prototyp."""
+    b = ui.button(text, icon=icon, on_click=on_click).props('no-caps unelevated' + (' color=primary' if primaer else '')).classes('' if primaer else 'knopf')
+    return b
 
 
 def leer(text: str) -> None:

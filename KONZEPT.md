@@ -167,6 +167,25 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 
 - **Beschlüsse des Hausmeistereitreffens in NiceGUI (10.12.2026):** alle Punkte unter „Umgesetzt (10.12.2026)“ sind auch in der NiceGUI-App umgesetzt. Migration `m0003` nummeriert bestehende Meldungen auf Jahr-Monat-Nummer um (auch in Texten, Betreffzeilen und Verlauf); alte Nummern bleiben als Verweis, damit Antworten der HV weiter zugeordnet werden. Push über Matrix je Person (`kind='push'`, in der Nachtruhe mit `not_before`). Wie im Prototyp ohne Beispieldaten: die App startet leer, Beispiele nur mit `SEED_EXAMPLES=true`.
 
+## Design und Abläufe wie im Prototyp (10.12.2026)
+
+Der Prototyp (GitHub Pages, Stand aus diesem Repository) diente als Vorlage für Aussehen und Anwendungsfälle; Farben, Schrift
+und Logo bleiben die von Treibhaus Donaufeld. Abgeglichen und in der NiceGUI-App umgesetzt:
+
+- **Rahmen:** Verlauf oben, Navigation mit Umschalter „Meine Meldungen | Hausmeisterei“, Zähler (rot, wenn etwas zu tun ist), „+ Neue Meldung“, Push-Karte, Kasten „Nur im Probebetrieb“. Auf dem Handy klappt die Navigation über das Menü auf.
+- **Alle Meldungen:** Suche (über alle Meldungen) neben den Erfolgsbannern; vier Kacheln (Offen, Noch nicht gemeldet, Gemeldet und in Bearbeitung, Abgeschlossen) als Filter mit Mappe darunter; Gruppieren (Keine, Bereich, Gewerk, Dringlichkeit, Stand, Top, Ansprechperson, Zuständige Gruppe) und Sortieren (Dringendes zuerst, Neueste, Älteste, Wartet am längsten auf die HV, Nach Top, Zuletzt geändert); Excel-Tabelle (CSV) und PDF/Drucken.
+- **Karten:** Rand in der Farbe der Dringlichkeit, „NEU“-Marke, Symbol des Orts, „Ort · Name“, Nummer, Datum, 📎 Anzahl, 🛡️ GU; Stand per Klick auf die Pille änderbar.
+- **Mehrere Meldungen auf einmal:** an die HV melden, Nachricht an alle Meldenden, Stand, Dringlichkeit, Gewerk, Gewährleistung, Excel.
+- **Gewerke bündeln** (neue Seite): je Gewerk alle offenen Meldungen; „Email an die HV vorbereiten“ mit der Vorlage „bitte N Meldungen bei einem Termin erledigen“, ein Block je Meldung mit Ansprechperson und Telefon.
+- **Meldung:** Kopfkarte mit Stand; Beschreibung mit „Bearbeiten“; Angaben mit Kopier-Knöpfen (Telefon, Matrix, Email, Nummer der HV); Fotos und Dateien; Verlauf als Zeitleiste mit „+ Nächste Aktion“; „✨ Zusammenfassung erstellen“ als bearbeitbares Blatt zum Kopieren, Speichern, Drucken oder Weiterleiten (Personen aus dem Haus per Matrix/Email oder Email-Adressen, ohne Erinnerung). Rechts Bearbeitungsstand in der Farbe der Dringlichkeit, Gewerk, Nachrichten, Maßnahmen.
+- **Maßnahmen:** Schnellwahl fürs Datum (Heute 18:00, Morgen 10:00, Samstag 10:00, In 1 Woche).
+- **Email an die HV:** zusätzlich Dateien hochladen, die nicht zu einer Meldung gehören (z. B. ein Plan).
+- **Posteingang:** erkannte Ticketnummern sind vorausgewählt („In N Meldungen übernehmen“).
+- **Erinnerungen:** wer am längsten wartet, steht oben; Farbe von rot bis grün.
+- **Neue Meldung:** Name und Top vom Konto, „Wo?“, Titel, Beschreibung mit „🎤 Einsprechen“ (Spracherkennung des Browsers), Dringlichkeit als große Auswahl, Kontaktweg als Schalter, zusätzliche Kontaktperson, Fotos.
+- **Meine Meldungen:** Nachfrage-Karten „Ist das Problem gelöst?“, Abgeschlossenes eingeklappt; in der Meldung „Ist das Problem gelöst?“, „Kontakt zur Hausmeisterei“ und „Meldung bearbeiten“. Konfetti beim Abschließen.
+- **Nicht übernommen:** das Rückmelde-Werkzeug des Prototyps (dafür gibt es Issues) und das Einlesen des Altbestands (echte Daten, gehören nicht ins Repository).
+
 ## Offen
 
 - Türnummern-Liste liegt in Nextcloud unter „09 Members Only“, Personen unter Kontakte.

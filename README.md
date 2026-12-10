@@ -73,6 +73,13 @@ nie nachträglich geändert, nur ergänzt.
 Farben, Schrift (Kumbh Sans) und Logo wie auf [neu.treibhausdonaufeld.at](https://neu.treibhausdonaufeld.at/).
 Hell und dunkel wechseln automatisch mit der Systemeinstellung.
 
+Aufbau und Bedienung folgen dem Prototyp (`christianhaake123.github.io/Meldesystem/prototyp/`): Verlauf als Kopfleiste,
+abgerundeter Rahmen mit Navigation links (Umschalter „Meine Meldungen | Hausmeisterei“, Zähler, Push-Einstellung),
+Kacheln für den Stand als Filter, Leisten zum Gruppieren und Sortieren, Karten mit farbigem Rand nach Dringlichkeit und
+„NEU“-Marke, Stand direkt in der Liste änderbar. Die Meldung hat zwei Spalten: Beschreibung, Angaben mit Kopier-Knöpfen,
+Dateien und Verlauf mit „Nächste Aktion“ links; Bearbeitungsstand (Dringlichkeit, Gewährleistung, Stand als große Knöpfe),
+Gewerk, Nachrichten und Maßnahmen rechts. Drucken bzw. PDF über den Browser (eigene Druckansicht).
+
 ## Anmeldung über authentik
 
 In authentik (`auth.treibhausdonaufeld.at`) einen OAuth2/OpenID-Provider mit Anwendung „meldesystem“ anlegen,
