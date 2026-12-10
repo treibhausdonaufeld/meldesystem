@@ -84,15 +84,26 @@ die Hausmeisterei-Ansicht. Mit `AUTH_ENABLED=false` läuft der Probebetrieb ohne
 
 ## Organisationsstruktur, Räume und Zuständigkeit
 
-Von `ORG_API_URL` werden stündlich `GET /api/v1/members` und `/api/v1/groups` übernommen: Name, authentik-Name,
+Von `ORG_API_URL` werden stündlich `GET /api/v1/members`, `/api/v1/groups` und `/api/v1/rooms` übernommen: Name, authentik-Name,
 **Top-Nummer** (`top`), Gruppen mit Obergruppe und Rolle (`coordination`, `delegate`, `member`). Wer nicht mehr
 geliefert wird, bleibt für alte Meldungen erhalten, verliert aber alle Rechte.
 
-**Räume:** Die Spezifikation der API enthält (noch) keine Räume und keine Zuordnung Raum → Gruppe. Die Räume des Hauses
-kommen deshalb aus der Migration `m0002_raeume.py`; die zuständige Gruppe je Raum ergibt sich, mit absteigendem Vorrang, aus
+**Räume (`GET /api/v1/rooms`):**
 
-1. der Hausmeisterei unter „Räume & Zuständigkeit“ (von Hand, wird nie überschrieben),
-2. `GET /api/v1/rooms`, falls die API ihn künftig anbietet (wird bei jedem Abgleich probiert; neue Räume werden angelegt),
+- **Gemeinschaftsräume** (`kind=community`) werden mit Stockwerk, Anzeigename und einem passenden Symbol angelegt, gruppiert
+  nach Stockwerk. Liefert die API Gemeinschaftsräume, ist sie maßgeblich: mitgelieferte Räume aus `m0002_raeume.py`, die sie
+  nicht kennt, werden ausgeblendet (alte Meldungen behalten ihren Ort); von Hand angelegte bleiben. Wohnung, Balkon und
+  Sonstiges bleiben als Orte zum Melden.
+- **Zuständige Gruppen** sind die Gruppen, die den Raum auf ihrer Seite nennen, oft mehrere. Alle sind zuständig (sehen die
+  Meldungen unter „Mein Bereich“, ihre Ansprechpersonen werden informiert); die erste ist maßgeblich für die Ansprechperson
+  in Emails an die HV.
+- **Tops** (`kind=private`) mit ihren Bewohner*innen: Wer dort wohnt, bekommt die Top-Nummer und sieht die Meldungen aus
+  der Wohnung. Beim Melden sind die Tops zur Auswahl; unter „Räume & Zuständigkeit“ steht die Liste der Tops mit Bewohner*innen.
+
+Die zuständige Gruppe je Raum ergibt sich, mit absteigendem Vorrang, aus
+
+1. der Hausmeisterei unter „Räume & Zuständigkeit“ (von Hand, wird nie überschrieben; zurücksetzen auf „keine“ gibt sie wieder an die API),
+2. `GET /api/v1/rooms` (alle genannten Gruppen),
 3. `ROOM_GROUPS` in `.env`, z. B. `{"Werkstatt": "Raumteam Werkstatt"}`,
 4. automatisch: eine Gruppe, deren Name den Raum enthält („Raumteam Waschküche“ → Waschküche).
 

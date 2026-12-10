@@ -8,10 +8,16 @@ Daraus entstehen:
   - Gruppen mit Obergruppe und Mitgliedschaften samt Rolle; Hausmeisterei = Gruppe aus HAUSMEISTEREI_GROUPS oder deren Untergruppe
   - Ansprechperson einer Gruppe: Koordination, sonst Delegierte (von Hand gesetzte Ansprechpersonen haben Vorrang)
 
-Räume und zuständige Gruppen: Die API hat (Stand der Spezifikation) keinen Endpunkt für Räume. Die Zuordnung
-Raum -> Gruppe entsteht deshalb, mit absteigendem Vorrang, aus
-  1. der Hausmeisterei (unter „Räume“ von Hand gesetzt, wird nie überschrieben)
-  2. GET /api/v1/rooms, falls die API ihn künftig anbietet (wird ausprobiert, 404 wird ignoriert)
+GET /api/v1/rooms    -> alle Räume mit Stockwerk: Tops (kind=private) mit Bewohner*innen, Gemeinschaftsräume
+                        (kind=community) mit den Gruppen, die den Raum auf ihrer Seite nennen, samt Koordination
+
+Räume: Liefert die API Gemeinschaftsräume, ist sie für diese maßgeblich (mitgelieferte Räume, die sie nicht kennt,
+werden ausgeblendet; von Hand angelegte bleiben). Tops landen in eigenen Tabellen; ihre Bewohner*innen bekommen die
+Top-Nummer, damit sie die Meldungen ihrer Wohnung sehen. Wohnung, Balkon und Sonstiges bleiben als Orte zum Melden.
+
+Zuständige Gruppe(n) je Raum, mit absteigendem Vorrang:
+  1. von Hand unter „Räume“ gesetzt (wird nie überschrieben)
+  2. GET /api/v1/rooms (alle genannten Gruppen; die erste ist maßgeblich für Ansprechperson und HV-Emails)
   3. ROOM_GROUPS (JSON: {"Werkstatt": "Werkstatt-Team"})
   4. automatisch: eine Gruppe, deren Name den Raumnamen enthält („Raumteam Werkstatt“ -> Werkstatt)
 
@@ -46,21 +52,44 @@ def abrufen(client: httpx.Client | None = None) -> tuple[list[dict], list[dict],
     gruppen.raise_for_status()
     raeume = None
     try:
-        r = c.get('/api/v1/rooms')
+        r = c.get('/api/v1/rooms', params={'kind': 'all'})
         if r.status_code == 200:
             daten = r.json()
             raeume = daten.get('rooms', []) if isinstance(daten, dict) else daten
-    except (httpx.HTTPError, ValueError):
-        raeume = None
+        else:
+            log.warning('Räume nicht abrufbar: HTTP %s', r.status_code)
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning('Räume nicht abrufbar: %s', e)
     return mitglieder.json().get('members', []), gruppen.json().get('groups', []), raeume
 
 
-def _raum_gruppe(eintrag: dict) -> str | None:
-    """Tolerant gegenüber der Form eines künftigen Raum-Endpunkts."""
-    g = eintrag.get('group') or eintrag.get('responsible_group') or eintrag.get('group_name')
-    if isinstance(g, dict):
-        g = g.get('name')
-    return g or None
+SYMBOLE = [(r'küche|kochen', '🍳'), (r'sauna', '🧖'), (r'werkstatt', '🔧'), (r'wasch', '🧺'), (r'fahrrad|rad', '🚲'), (r'garten|grün', '🌻'),
+           (r'außen|hof|terrasse|dach', '🌳'), (r'saal|multifunktion|veranstaltung', '🎪'), (r'gäste', '🛏️'), (r'bibliothek|lese', '📚'),
+           (r'jugend', '🎧'), (r'spiel|kinder', '🧸'), (r'lager|einlagerung|keller|abstell', '📦'), (r'food|speis', '🥕'), (r'bewegung|yoga|sport', '🤸'),
+           (r'ruhe', '🛋️'), (r'stiege|treppe', '🪜'), (r'gang|flur|eingang|tür', '🚪'), (r'büro|arbeit|cowork', '💻'), (r'musik|probe', '🎵'),
+           (r'galerie', '🖼️'), (r'viertel', '🏘️'), (r'müll', '🗑️')]
+
+
+def symbol(name: str) -> str:
+    n = name.lower()
+    return next((s for muster, s in SYMBOLE if re.search(muster, n)), '📍')
+
+
+def stockwerk(floor: int | None) -> str:
+    if floor is None:
+        return 'Sonstige Orte'
+    if floor < 0:
+        return 'Keller' if floor == -1 else f'{-floor}. Untergeschoss'
+    return 'Erdgeschoss' if floor == 0 else f'{floor}. Stock'
+
+
+def _gruppen_aus_raum(eintrag: dict) -> list[str]:
+    aus = []
+    for g in eintrag.get('groups') or []:
+        n = g.get('name') if isinstance(g, dict) else g
+        if n and n not in aus:
+            aus.append(n)
+    return aus
 
 
 def auto_gruppe(raum: str, gruppen: list[str]) -> str | None:
@@ -70,27 +99,74 @@ def auto_gruppe(raum: str, gruppen: list[str]) -> str | None:
     return min(treffer, key=len) if treffer else None
 
 
+def raeume_uebernehmen(api_raeume: list[dict]) -> dict:
+    """Legt Gemeinschaftsräume und Tops aus der API an, ordnet Bewohner*innen ihrem Top zu."""
+    db = get_db()
+    gemeinschaft = [r for r in api_raeume if r.get('kind') != 'private' and (r.get('name') or '').strip()]
+    tops = [r for r in api_raeume if r.get('kind') == 'private' and str(r.get('name') or '').strip()]
+    with db.tx():
+        for r in gemeinschaft:
+            name, floor = r['name'].strip(), r.get('floor')
+            alt = db.one('SELECT * FROM rooms WHERE name=?', (name,))
+            # eine Gruppe, die die API nennt, aber /groups nicht kennt (z. B. ohne Mitglieder), trotzdem anlegen
+            for g in r.get('groups') or []:
+                if isinstance(g, dict) and g.get('name'):
+                    db.x('INSERT INTO groups(name,parent,active) VALUES(?,NULL,1) ON CONFLICT(name) DO UPDATE SET active=1', (g['name'],))
+            if alt:
+                db.x("UPDATE rooms SET floor=?, label=?, active=1, source=CASE WHEN source='manual' THEN 'manual' ELSE 'org' END, "
+                     "area=CASE WHEN source='seed' THEN area ELSE ? END WHERE name=?", (floor, r.get('label') or name, stockwerk(floor), name))
+            else:
+                db.x("INSERT INTO rooms(name,icon,kind,area,sort,floor,label,source) VALUES(?,?,'common',?,?,?,?,'org')",
+                     (name, symbol(name), stockwerk(floor), 300 + (floor or 0), floor, r.get('label') or name))
+        if gemeinschaft:
+            # die API ist maßgeblich: mitgelieferte Gemeinschaftsräume, die sie nicht kennt, ausblenden
+            namen = [r['name'].strip() for r in gemeinschaft]
+            db.x(f"UPDATE rooms SET active=0 WHERE kind='common' AND source='seed' AND name NOT IN ({','.join('?' * len(namen))})", namen)
+        if tops:
+            db.x('UPDATE tops SET active=0')
+            db.x('DELETE FROM top_residents')
+            for r in tops:
+                top = str(r['name']).strip()
+                db.x('INSERT INTO tops(name,label,floor,active) VALUES(?,?,?,1) ON CONFLICT(name) DO UPDATE SET label=excluded.label, floor=excluded.floor, active=1',
+                     (top, r.get('label') or f'Top {top}', r.get('floor')))
+                for b in r.get('residents') or []:
+                    uid = (b.get('username') or '').strip()
+                    if uid and store.person(uid):
+                        db.x('INSERT OR IGNORE INTO top_residents(top,person_id) VALUES(?,?)', (top, uid))
+                        store.person_aendern(uid, top=top)
+    return {'gemeinschaftsraeume': len(gemeinschaft), 'tops': len(tops)}
+
+
 def raeume_zuordnen(api_raeume: list[dict] | None = None) -> int:
-    """Setzt die zuständige Gruppe je Raum nach Vorrang. Gibt die Zahl geänderter Räume zurück."""
+    """Setzt die zuständige(n) Gruppe(n) je Raum nach Vorrang. Gibt die Zahl geänderter Räume zurück."""
     db = get_db()
     aktive = [g['name'] for g in db.q('SELECT name FROM groups WHERE active=1')]
     vorhanden = set(aktive)
+    if api_raeume is not None:
+        api = {(r.get('name') or '').strip(): _gruppen_aus_raum(r) for r in api_raeume if r.get('kind') != 'private'}
+        store.kv_set('org_raum_gruppen', api)
+    else:  # ohne frischen Abruf gilt der letzte Stand der API (z. B. wenn eine Zuordnung von Hand zurückgesetzt wird)
+        api = store.kv_get('org_raum_gruppen') or {}
     n = 0
     with db.tx():
-        for r in api_raeume or []:
-            name = (r.get('name') or '').strip()
-            if name:
-                db.x("INSERT OR IGNORE INTO rooms(name,icon,kind,area,sort) VALUES(?,?,?,?,400)",
-                     (name, r.get('icon') or '📍', r.get('kind') or 'common', r.get('area') or 'Sonstige Orte'))
-        api = {(r.get('name') or '').strip(): _raum_gruppe(r) for r in api_raeume or []}
-        for raum in db.q('SELECT name, group_name, group_source FROM rooms'):
-            kandidaten = [('org', api.get(raum['name'])), ('config', settings.room_groups.get(raum['name'])),
-                          ('auto', auto_gruppe(raum['name'], aktive) if raum['name'] not in ('Wohnung', 'Balkon', 'Sonstiges') else None)]
-            neu = next(((q, g) for q, g in kandidaten if g and g in vorhanden), (None, None))
+        for raum in db.q("SELECT name, group_name, group_source FROM rooms WHERE kind<>'top'"):
             if raum['group_source'] == 'manual' and raum['group_name'] in vorhanden:
                 continue
-            if neu[1] != raum['group_name'] or (neu[0] or '') != (raum['group_source'] or ''):
-                db.x('UPDATE rooms SET group_name=?, group_source=? WHERE name=?', (neu[1], neu[0] or '', raum['name']))
+            org = [g for g in api.get(raum['name'], []) if g in vorhanden]
+            kandidaten = [('config', settings.room_groups.get(raum['name'])),
+                          ('auto', auto_gruppe(raum['name'], aktive) if raum['name'] != 'Sonstiges' else None)]
+            if org:
+                quelle, alle = 'org', org
+            else:
+                quelle, g = next(((q, g) for q, g in kandidaten if g and g in vorhanden), ('', None))
+                alle = [g] if g else []
+            vorher = [r['group_name'] for r in db.q('SELECT group_name FROM room_groups WHERE room=? ORDER BY rowid', (raum['name'],))]
+            erste = alle[0] if alle else None
+            if erste != raum['group_name'] or quelle != (raum['group_source'] or '') or vorher != alle:
+                db.x('UPDATE rooms SET group_name=?, group_source=? WHERE name=?', (erste, quelle, raum['name']))
+                db.x('DELETE FROM room_groups WHERE room=?', (raum['name'],))
+                for g in alle:
+                    db.x('INSERT OR IGNORE INTO room_groups(room,group_name,source) VALUES(?,?,?)', (raum['name'], g, quelle))
                 n += 1
     return n
 
@@ -136,12 +212,13 @@ def uebernehmen(mitglieder: list[dict], gruppen: list[dict], api_raeume: list[di
             if p['id'] not in gesehen:
                 store.person_aendern(p['id'], active=0, hm_claim=0)
                 db.x('DELETE FROM memberships WHERE person_id=?', (p['id'],))
+        api_stand = raeume_uebernehmen(api_raeume) if api_raeume is not None else {}
         geaendert = raeume_zuordnen(api_raeume)
         store.kv_set('org_stand', {'mitglieder': len(gesehen), 'neu': n_neu, 'gruppen': len(eltern), 'raeume_geaendert': geaendert,
-                                   'raum_api': api_raeume is not None, 'zeit': jetzt()})
+                                   'raum_api': api_raeume is not None, **api_stand, 'zeit': jetzt()})
         store.bump()
     log.info('Organisation: %d Mitglieder (%d neu), %d Gruppen, %d Raumzuordnungen geändert', len(gesehen), n_neu, len(eltern), geaendert)
-    return {'mitglieder': len(gesehen), 'neu': n_neu, 'gruppen': len(eltern), 'raeume': geaendert}
+    return {'mitglieder': len(gesehen), 'neu': n_neu, 'gruppen': len(eltern), 'raeume': geaendert, **api_stand}
 
 
 def synchronisieren() -> dict | None:

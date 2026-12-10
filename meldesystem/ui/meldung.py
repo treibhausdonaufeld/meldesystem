@@ -78,7 +78,7 @@ def kopf(t: dict) -> None:
                     gw_chip()
     with ui.grid(columns='auto 1fr').classes('gap-x-4 gap-y-1 text-sm q-mt-sm'):
         for k, v in [('Ort', t['room'] + (f', Top {t["top"]}' if store.ist_top_ort(t['room']) and t['top'] else '')),
-                     ('Zuständig', store.raum(t['room']).get('group_name') or ''),
+                     ('Zuständig', ', '.join(store.raum_gruppen(t['room']))),
                      ('Gemeldet', f'von {m["name"]} am {datum(t["created"])}' + {'matrix': ' (über Matrix)', 'email': ' (per Email)'}.get(t['source'], '')),
                      ('Ansprechperson', store.ansprech_text(t)), ('Erreichbar über', ', '.join(KONTAKT[k] for k in store.kontaktwege(t))),
                      ('Zusätzlich informiert', reihe([z['name'] for z in store.zusatz_personen(t)])),

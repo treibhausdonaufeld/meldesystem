@@ -137,14 +137,45 @@ def test_organisation_mit_top_und_raeumen(umgebung, monkeypatch):
     ]
     gruppen = [{'name': 'Hausmeisterei', 'parent_group': None, 'members': []}, {'name': 'HM Werkzeug', 'parent_group': 'Hausmeisterei', 'members': []},
                {'name': 'Werkzeug-AG', 'parent_group': None, 'members': []}, {'name': 'Raumteam Sauna', 'parent_group': None, 'members': []}]
-    # künftiger Raum-Endpunkt (tolerant)
-    api_raeume = [{'name': 'Sauna', 'group': {'name': 'Raumteam Sauna'}}, {'name': 'Dachterrasse', 'responsible_group': 'Raumteam Sauna', 'area': 'Dach'}]
-    org.uebernehmen(mitglieder, gruppen, api_raeume)
+    # GET /api/v1/rooms laut Spezifikation: Gemeinschaftsräume mit Gruppen und Koordination, Tops mit Bewohner*innen
+    api_raeume = [
+        {'name': 'Sauna', 'label': 'Sauna', 'floor': -1, 'kind': 'community', 'residents': [],
+         'groups': [{'name': 'Raumteam Sauna', 'parent_group': None, 'coordination': []},
+                    {'name': 'Werkzeug-AG', 'parent_group': None, 'coordination': [{'username': 'lu', 'displayname': 'Lu'}]}]},
+        {'name': 'Viertelsaal', 'label': 'Viertelsaal', 'floor': 0, 'kind': 'community', 'residents': [],
+         'groups': [{'name': 'AG Viertel', 'parent_group': None, 'coordination': []}]},
+        {'name': 'Werkstatt', 'label': 'Werkstatt', 'floor': -1, 'kind': 'community', 'residents': [], 'groups': []},
+        {'name': '33', 'label': 'Top 33', 'floor': 3, 'kind': 'private', 'groups': [],
+         'residents': [{'username': 'mira', 'displayname': 'Mira Beispiel'}, {'username': 'kim', 'displayname': 'Kim Neu'}]},
+    ]
+    stand = org.uebernehmen(mitglieder, gruppen, api_raeume)
+    assert stand['gemeinschaftsraeume'] == 3 and stand['tops'] == 1
     assert store.ist_hm(_p('kim'))  # über die Obergruppe
     assert _p('mira')['top'] == '33' and _p('mira')['authentik'] == 'mira.b' and _p('mira')['email'] == 'mira@example.org'
+    assert _p('kim')['top'] == '33'  # Bewohner*in laut Raumverzeichnis
     assert _p('lu')['matrix'] == '@lu:treibhausdonaufeld.at'
     assert not _p('jonas')['active'] and not store.ist_hm(_p('jonas'))  # nicht mehr in der Organisation
+    # Werkstatt: API nennt keine Gruppe, also ROOM_GROUPS
     assert (store.raum('Werkstatt')['group_name'], store.raum('Werkstatt')['group_source']) == ('Werkzeug-AG', 'config')
+    # Sauna: zwei Gruppen aus der API, die erste ist maßgeblich; beide Ansprechpersonen sind zuständig
     assert (store.raum('Sauna')['group_name'], store.raum('Sauna')['group_source']) == ('Raumteam Sauna', 'org')
-    assert store.raum('Dachterrasse')['group_name'] == 'Raumteam Sauna'
+    assert store.raum_gruppen('Sauna') == ['Raumteam Sauna', 'Werkzeug-AG']
+    assert 'Sauna' in store.raeume_von('lu')
+    assert [k['id'] for _, k in store.raum_kontakte('Sauna')] == ['lu']
+    # neuer Raum aus der API, mit Stockwerk und Symbol; Gruppe ohne Mitglieder wird trotzdem angelegt
+    v = store.raum('Viertelsaal')
+    assert (v['area'], v['floor'], v['source'], v['group_name'], v['icon']) == ('Erdgeschoss', 0, 'org', 'AG Viertel', '🎪')
+    # mitgelieferte Gemeinschaftsräume, die die API nicht kennt, sind ausgeblendet; Wohnung, Balkon, Sonstiges bleiben
+    namen = {r['name'] for r in store.raeume()}
+    assert 'Bibliothek' not in namen and {'Wohnung', 'Balkon', 'Sonstiges', 'Viertelsaal', 'Sauna'} <= namen
+    assert [(t['name'], t['label'], t['bewohner']) for t in store.tops()] == [('33', 'Top 33', ['Kim Neu', 'Mira Beispiel'])]
+    # Meldung in der Sauna: beide Gruppen sind zuständig, Lu wird informiert
+    t = store.meldung_anlegen(_p('mira'), 'Ofen kalt', ort='Sauna')
+    assert store.zustaendig(t, 'lu') and any('Lu als Ansprechperson (Werkzeug-AG)' in e['text'] for e in store.verlauf(t['id']))
+    # von Hand gesetzt hat Vorrang und bleibt beim nächsten Abgleich
+    store.raum_gruppe_setzen('Sauna', 'AG Viertel')
+    org.uebernehmen(mitglieder, gruppen, api_raeume)
+    assert store.raum_gruppen('Sauna') == ['AG Viertel'] and store.raum('Sauna')['group_source'] == 'manual'
+    store.raum_gruppe_setzen('Sauna', None)  # zurück zur API
+    assert store.raum_gruppen('Sauna') == ['Raumteam Sauna', 'Werkzeug-AG']
     assert store.raum_kontakt('Werkstatt')['id'] == 'lu'

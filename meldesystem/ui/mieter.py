@@ -100,14 +100,20 @@ def neue_meldung(request: Request):
             text = ui.textarea('Beschreibung', placeholder='Seit wann? Wo genau? Was hast Du schon probiert?').props('outlined autogrow').classes('w-full')
             with ui.row().classes('w-full gap-3'):
                 ort = ui.select(ort_auswahl(), label='Wo?', value='Wohnung', with_input=True).props('outlined').classes('col-12 col-sm')
-                top = ui.input('Top', value=p.get('top') or '').props('outlined').classes('col-12 col-sm-3')
+                alle_tops = {t['name']: t['label'] or f'Top {t["name"]}' for t in store.tops()}
+                if alle_tops:  # Tops aus der Organisations-API zur Auswahl, freie Eingabe bleibt möglich
+                    top = ui.select(alle_tops, label='Top', value=p.get('top') if p.get('top') in alle_tops else None, with_input=True,
+                                    new_value_mode='add-unique').props('outlined').classes('col-12 col-sm-3')
+                else:
+                    top = ui.input('Top', value=p.get('top') or '').props('outlined').classes('col-12 col-sm-3')
                 top.bind_visibility_from(ort, 'value', backward=lambda v: store.ist_top_ort(v or ''))
             zust = ui.label('').classes('text-xs text-muted')
 
             def zustaendig_zeigen():
-                r = store.raum(ort.value or '')
-                k = store.gruppen_kontakt(r.get('group_name'))
-                zust.set_text(f'Zuständig: {r["group_name"]}{" · Ansprechperson " + k["name"] if k else ""}' if r.get('group_name') else '')
+                gruppen = store.raum_gruppen(ort.value or '')
+                kontakte = store.raum_kontakte(ort.value or '')
+                zust.set_text(f'Zuständig: {", ".join(gruppen)}' + (f' · Ansprechperson {", ".join(k["name"] for _, k in kontakte)}' if kontakte else '')
+                              if gruppen else '')
             ort.on_value_change(zustaendig_zeigen)
             zustaendig_zeigen()
             ui.label('Wie dringend?').classes('text-weight-bold')
@@ -131,7 +137,7 @@ def neue_meldung(request: Request):
                     return
                 try:
                     t = store.meldung_anlegen(p, titel.value, text.value, ort.value or 'Sonstiges', dring.value, kontakt.value, dateien,
-                                              top=top.value if store.ist_top_ort(ort.value or '') else '', zusatz=zusatz.value or [])
+                                              top=(top.value or '') if store.ist_top_ort(ort.value or '') else '', zusatz=zusatz.value or [])
                 except ValueError as fehler:
                     ui.notify(str(fehler), type='negative')
                     return

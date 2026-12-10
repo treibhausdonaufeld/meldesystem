@@ -162,7 +162,7 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Die ganze App ist neu in Python mit **NiceGUI** geschrieben (Oberfläche und Server in einem Prozess); der Browser-Prototyp (`prototyp/`) ist entfallen, seine Abläufe und Texte sind übernommen.
 - **SQLite** bleibt, jetzt mit eigenen Tabellen (Personen, Gruppen, Mitgliedschaften, Räume, Meldungen, Verlauf, Emails, Anhänge …) und **Migrationen** (`meldesystem/migrations/`): beim Start automatisch, vorher Sicherung nach `/data/backups`, Rollback bei Fehlern.
 - **Organisations-API (neue Spezifikation):** Mitglieder bringen jetzt ihre **Top-Nummer** mit (`top`). Damit sehen Mitwohnende die Meldungen ihrer Wohnung.
-- **Räume und Zuständigkeit:** Die API hat keinen Endpunkt für Räume und keine Zuordnung Raum → Gruppe. Bis es ihn gibt: von Hand unter „Räume & Zuständigkeit“, `ROOM_GROUPS`, oder automatisch über den Gruppennamen; ein künftiges `/api/v1/rooms` wird schon abgefragt. Ansprechperson = Koordination der Gruppe, sonst Delegierte, oder von Hand gesetzt (mit Vertretung). Sie wird über neue Meldungen informiert und sieht sie unter „Mein Bereich“.
+- **Räume und Zuständigkeit (10.12.2026: mit `GET /api/v1/rooms`):** Gemeinschaftsräume mit Stockwerk und den Gruppen, die den Raum auf ihrer Seite nennen (alle zuständig, die erste maßgeblich für die Ansprechperson); Tops mit Bewohner*innen, die damit ihre Top-Nummer bekommen. Von Hand unter „Räume & Zuständigkeit“ Gesetztes hat Vorrang, danach API, `ROOM_GROUPS`, automatisch über den Gruppennamen (Migration `m0004`). Ansprechperson = Koordination der Gruppe, sonst Delegierte, oder von Hand gesetzt (mit Vertretung). Sie wird über neue Meldungen informiert und sieht sie unter „Mein Bereich“.
 - **Aussehen** wie neu.treibhausdonaufeld.at: Farben, Schrift Kumbh Sans, Logo; hell und dunkel nach Systemeinstellung.
 
 - **Beschlüsse des Hausmeistereitreffens in NiceGUI (10.12.2026):** alle Punkte unter „Umgesetzt (10.12.2026)“ sind auch in der NiceGUI-App umgesetzt. Migration `m0003` nummeriert bestehende Meldungen auf Jahr-Monat-Nummer um (auch in Texten, Betreffzeilen und Verlauf); alte Nummern bleiben als Verweis, damit Antworten der HV weiter zugeordnet werden. Push über Matrix je Person (`kind='push'`, in der Nachtruhe mit `not_before`). Wie im Prototyp ohne Beispieldaten: die App startet leer, Beispiele nur mit `SEED_EXAMPLES=true`.
@@ -174,7 +174,7 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Referenz-Emails für den Ton der Entwürfe folgen.
 - Altbestand an Meldungen (bisher per Email) folgt; bis dahin erfundene Beispiele.
 - Server: Wie greift der Server auf `log.treibhausdonaufeld.at` zu? Die API ist hinter dem Single Sign-on; ein Token (`ORG_API_TOKEN`) oder eine Freigabe für den Server ist nötig.
-- Server: Die Organisations-API kennt keine Räume. Bekommt sie einen Endpunkt `/api/v1/rooms` (Raum, zuständige Gruppe)? Bis dahin Zuordnung über `ROOM_GROUPS` oder von Hand.
+- Raumnamen aus der API weichen teils von den bisherigen Orten ab (z. B. „Viertelsaal“): Sobald die API Gemeinschaftsräume liefert, gelten ihre Namen; mitgelieferte Orte, die sie nicht kennt, werden ausgeblendet. Prüfen, ob dabei Orte fehlen (Gänge, Stiegenhaus, Außenbereich), und diese ggf. von Hand anlegen.
 - Server: Kann der Mailserver Plus-Adressen (`hausmeisterei+TICKET@…`)? Dann `MAIL_PLUS_ADDRESSING=true`.
 - Server: Bot-Konto für Matrix anlegen und in den Raum einladen; authentik-Anwendung anlegen; Adresse der HV (`HV_EMAIL`, `HV_DOMAINS`).
 

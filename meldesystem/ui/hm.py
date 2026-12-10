@@ -38,7 +38,7 @@ def _gruppe(t: dict, art: str) -> str:
     if art == 'area':
         return store.raum(t['room'])['area'] or 'Sonstige Orte'
     if art == 'group':
-        return store.raum(t['room']).get('group_name') or 'ohne zuständige Gruppe'
+        return ', '.join(store.raum_gruppen(t['room'])) or 'ohne zuständige Gruppe'
     return ''
 
 
@@ -291,9 +291,12 @@ def raeume(request: Request):
         quelle = 'aus der Organisations-API' if settings.org_api_url else 'ohne Organisations-API (ORG_API_URL fehlt)'
         ui.label(f'Gruppen und Mitglieder {quelle}' + (f', zuletzt abgeglichen {zeit(stand["zeit"])}: {stand["mitglieder"]} Mitglieder, {stand["gruppen"]} Gruppen.' if stand.get('zeit') else '.')
                  ).classes('text-muted text-sm')
-        ui.label('Die API liefert (noch) keine Räume. Zuständig ist deshalb: von Hand gesetzt > /api/v1/rooms (falls vorhanden) > ROOM_GROUPS > '
-                 'automatisch, wenn der Gruppenname den Raum enthält. Ansprechperson einer Gruppe ist ihre Koordination, sonst Delegierte, '
-                 'außer sie wird hier von Hand gesetzt.').classes('text-muted text-xs')
+        if stand.get('raum_api'):
+            ui.label(f'Räume aus der API: {stand.get("gemeinschaftsraeume", 0)} Gemeinschaftsräume, {stand.get("tops", 0)} Tops mit ihren Bewohner*innen.'
+                     ).classes('text-muted text-sm')
+        ui.label('Zuständig ist: von Hand gesetzt > die Gruppen, die den Raum auf ihrer Seite nennen (API) > ROOM_GROUPS > automatisch, wenn der '
+                 'Gruppenname den Raum enthält. Bei mehreren Gruppen ist die erste maßgeblich für Ansprechperson und HV-Emails; informiert werden alle. '
+                 'Ansprechperson einer Gruppe ist ihre Koordination, sonst Delegierte, außer sie wird hier von Hand gesetzt.').classes('text-muted text-xs')
         if settings.org_api_url:
             ui.button('Jetzt abgleichen', icon='sync', on_click=lambda: _abgleichen()).props('outline no-caps dense')
         gruppen = {g['name']: g['name'] for g in store.gruppen()}
@@ -310,17 +313,18 @@ def raeume(request: Request):
                     ui.label(bereich).classes('text-weight-bold')
                     for r in rs:
                         with ui.row().classes('w-full items-center no-wrap gap-2'):
-                            ui.label(f'{r["icon"]} {r["name"]}').classes('col-4')
+                            ui.label(f'{r["icon"]} {r["label"] or r["name"]}').classes('col-4')
                             if r['kind'] == 'top':
                                 ui.label('Wohnung: Ansprechperson ist, wer meldet').classes('text-xs text-muted col')
                                 continue
                             ui.select({'': '– keine –', **gruppen}, value=r['group_name'] or '', with_input=True,
                                       on_change=lambda e, n=r['name']: store.raum_gruppe_setzen(n, e.value or None)).props('outlined dense options-dense').classes('col')
-                            ui.label(QUELLE.get(r['group_source'] or '', '')).classes('text-xs text-muted').style('width: 90px')
-                            k = store.gruppen_kontakt(r['group_name'])
-                            ui.label(k['name'] if k else '–').classes('text-sm col-3 ellipsis')
+                            weitere = store.raum_gruppen(r['name'])[1:]
+                            ui.label(QUELLE.get(r['group_source'] or '', '') + (f' · auch {", ".join(weitere)}' if weitere else '')
+                                     ).classes('text-xs text-muted').style('width: 140px')
+                            ui.label(', '.join(k['name'] for _, k in store.raum_kontakte(r['name'])) or '–').classes('text-sm col-3 ellipsis')
             ui.label('Ansprechpersonen der Gruppen').classes('text-h6 q-mt-lg')
-            belegt = sorted({r['group_name'] for r in store.raeume() if r['group_name']})
+            belegt = sorted({g for r in store.raeume() for g in store.raum_gruppen(r['name'])})
             if not belegt:
                 leer('Noch keinem Raum ist eine Gruppe zugeordnet.')
             for g in belegt:
@@ -335,6 +339,15 @@ def raeume(request: Request):
                         aktiv = ui.switch('Vertretung aktiv', value=ks['deputy_active'])
                         ui.button('Speichern', on_click=lambda g=g, h=haupt, v=vertretung, a=aktiv: (store.kontakt_setzen(g, h.value or None, v.value or None, a.value),
                                                                                                      ui.notify('Gespeichert.'))).props('flat no-caps dense')
+            ts = store.tops()
+            if ts:
+                with ui.expansion(f'Tops und Bewohner*innen ({len(ts)})', icon='home').classes('w-full q-mt-md'):
+                    ui.label('Aus der Organisations-API. Wer in einem Top wohnt, sieht die Meldungen aus dieser Wohnung.').classes('text-xs text-muted')
+                    with ui.grid(columns='auto auto 1fr').classes('gap-x-4 gap-y-1 text-sm'):
+                        for t in ts:
+                            ui.label(t['label'] or f'Top {t["name"]}').classes('text-weight-medium')
+                            ui.label(org.stockwerk(t['floor'])).classes('text-muted')
+                            ui.label(', '.join(t['bewohner']) or '–')
             with ui.expansion('Raum hinzufügen').classes('w-full q-mt-md'):
                 with ui.row().classes('items-center gap-2'):
                     name = ui.input('Name').props('outlined dense')

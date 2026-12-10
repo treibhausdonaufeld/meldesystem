@@ -165,14 +165,56 @@ def kontakt_setzen(gruppe: str, person_id: str | None, deputy_id: str | None, de
 
 
 def raum_gruppe_setzen(name: str, gruppe: str | None) -> None:
+    """Von Hand: eine Gruppe ist zuständig (hat Vorrang vor der API). Ohne Gruppe greift beim nächsten Abgleich wieder die API."""
     with get_db().tx():
         get_db().x("UPDATE rooms SET group_name=?, group_source=? WHERE name=?", (gruppe or None, 'manual' if gruppe else '', name))
+        get_db().x('DELETE FROM room_groups WHERE room=?', (name,))
+        if gruppe:
+            get_db().x("INSERT INTO room_groups(room,group_name,source) VALUES(?,?,'manual')", (name, gruppe))
         bump()
+    if not gruppe:
+        from . import org
+        org.raeume_zuordnen()
+
+
+def raum_gruppen(name: str) -> list[str]:
+    """Alle zuständigen Gruppen eines Raums; die erste ist maßgeblich (Ansprechperson, HV-Emails)."""
+    r = raum(name)
+    alle = [x['group_name'] for x in get_db().q('SELECT group_name FROM room_groups WHERE room=? ORDER BY rowid', (name,))]
+    erste = r.get('group_name')
+    return ([erste] if erste else []) + [g for g in alle if g != erste]
+
+
+def raum_kontakte(name: str) -> list[tuple[str, dict]]:
+    """(Gruppe, Ansprechperson) für alle zuständigen Gruppen eines Raums, ohne doppelte Personen."""
+    aus, schon = [], set()
+    for g in raum_gruppen(name):
+        k = gruppen_kontakt(g)
+        if k and k['id'] not in schon:
+            schon.add(k['id'])
+            aus.append((g, k))
+    return aus
+
+
+# ---------- Tops (Wohnungen) aus der Organisations-API ----------
+def tops() -> list[dict]:
+    ts = get_db().q('SELECT * FROM tops WHERE active=1')
+    bewohner: dict[str, list[str]] = {}
+    for r in get_db().q('SELECT tr.top, p.name FROM top_residents tr JOIN persons p ON p.id=tr.person_id WHERE p.active=1 ORDER BY p.name COLLATE NOCASE'):
+        bewohner.setdefault(r['top'], []).append(r['name'])
+    for t in ts:
+        t['bewohner'] = bewohner.get(t['name'], [])
+    return sorted(ts, key=lambda t: (int(t['name']) if t['name'].isdigit() else 10**6, t['name']))
+
+
+def top_bewohner(top: str) -> list[dict]:
+    return get_db().q('SELECT p.* FROM top_residents tr JOIN persons p ON p.id=tr.person_id WHERE tr.top=? AND p.active=1 ORDER BY p.name', (top,))
 
 
 def raum_anlegen(name: str, icon: str = '📍', bereich: str = 'Sonstige Orte', art: str = 'common') -> None:
     with get_db().tx():
-        get_db().x('INSERT OR IGNORE INTO rooms(name,icon,kind,area,sort) VALUES(?,?,?,?,500)', (name.strip(), icon or '📍', art, bereich))
+        get_db().x("INSERT OR IGNORE INTO rooms(name,icon,kind,area,sort,label,source) VALUES(?,?,?,?,500,?,'manual')",
+                   (name.strip(), icon or '📍', art, bereich, name.strip()))
         bump()
 
 
@@ -188,7 +230,7 @@ def raeume_von(pid: str) -> list[str]:
     gr = kontakt_gruppen(pid)
     if not gr:
         return []
-    return [r['name'] for r in get_db().q(f'SELECT name FROM rooms WHERE group_name IN ({",".join("?" * len(gr))})', gr)]
+    return [r['room'] for r in get_db().q(f'SELECT DISTINCT room FROM room_groups WHERE group_name IN ({",".join("?" * len(gr))})', gr)]
 
 
 def raum_kontakt(name: str) -> dict | None:
@@ -269,8 +311,7 @@ def zusatz_personen(t: dict) -> list[dict]:
 
 
 def zustaendig(t: dict, pid: str) -> bool:
-    g = raum(t['room']).get('group_name')
-    return bool(g) and g in kontakt_gruppen(pid)
+    return bool(set(raum_gruppen(t['room'])) & set(kontakt_gruppen(pid)))
 
 
 def sichtbar(t: dict, p: dict) -> bool:
@@ -356,10 +397,10 @@ def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Son
             n += 1
         weg = {'matrix': ' über den Matrix-Raum der Hausmeisterei', 'email': ' per Email'}.get(quelle, '')
         eintrag(tid, wer or name or p['name'], 'mieter', f'Meldung erstellt{weg}' + (f', {n} {"Datei" if n == 1 else "Dateien"} angehängt.' if n else '.'), at=at)
-        # Allgemeinfläche: die Ansprechperson der zuständigen Gruppe erfährt per Email/Matrix davon
-        gruppe = raum(ort).get('group_name')
-        k = gruppen_kontakt(gruppe)
-        if k and k['id'] != p['id'] and not ist_top_ort(ort):
+        # Allgemeinfläche: die Ansprechpersonen der zuständigen Gruppen erfahren per Email/Matrix davon
+        for gruppe, k in ([] if ist_top_ort(ort) else raum_kontakte(ort)):
+            if k['id'] == p['id']:
+                continue
             t = meldung(tid)
             dok = dokument_anlegen('nachricht', 'Meldesystem', k['name'], f'Neue Meldung in Deinem Bereich: {tid}',
                                    texts.neu_im_bereich(t, k, gruppe, name or p['name']), [tid], empfaenger_id=k['id'])

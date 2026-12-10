@@ -112,7 +112,13 @@ def laden() -> bool:
         mitglieder.append({'username': _uid(name), 'authentik_username': _uid(name), 'displayname': name, 'top': top,
                            'groups': [{'name': g, 'parent_group': o, 'role': r[vor]} for g, o, r in GRUPPEN if vor in r]})
     gruppen = [{'name': g, 'parent_group': o, 'members': []} for g, o, _ in GRUPPEN]
-    org.uebernehmen(mitglieder, gruppen)
+    tops: dict[str, list[dict]] = {}
+    for name, top in PERSONEN:
+        if top and top != '–':
+            tops.setdefault(str(top), []).append({'username': _uid(name), 'displayname': name})
+    # wie GET /api/v1/rooms?kind=private: Tops mit Bewohner*innen (Gemeinschaftsräume bleiben die mitgelieferten)
+    org.uebernehmen(mitglieder, gruppen, [{'name': t, 'label': f'Top {t}', 'floor': int(t) // 10 if t.isdigit() else None, 'kind': 'private',
+                                          'residents': leute, 'groups': []} for t, leute in tops.items()])
     with db.tx():
         for i, (name, _top) in enumerate(PERSONEN):
             store.person_aendern(_uid(name), email=f'{_uid(name)}@example.org', phone=f'0660 000 00 {i + 1:02d}', matrix=f'@{_uid(name)}:example.org', source='example')
