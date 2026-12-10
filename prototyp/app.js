@@ -158,7 +158,7 @@ function zeichneNav() {
       <button class="btn small" data-a="zeit">Zeit vorspulen: + 1 Woche</button>
       <button class="btn small" data-a="hvantwort">HV-Antwort simulieren</button>
       ${typeof ALTBESTAND !== 'undefined' && !DB.d.altbestand ? `<button class="btn small" data-a="altbestand">Mängelliste einlesen (echte Daten)</button>` : ''}
-      <button class="btn small" data-a="reset">Beispieldaten zurücksetzen</button>
+      <button class="btn small" data-a="reset">${typeof beispielStart === 'function' ? 'Beispieldaten zurücksetzen' : 'Alles zurücksetzen'}</button>
     </div></details>`;
   $('#nav').innerHTML = h;
   document.body.dataset.ansicht = S.ansicht;
@@ -198,7 +198,7 @@ function setzeStand(m, neu) {
 function ansichtMeine() {
   const p = ich();
   const meine = DB.meldungenVon(p.id).sort((a, b) => (a.status === 'erledigt') - (b.status === 'erledigt') || b.erstellt - a.erstellt);
-  let h = `<div class="row spread"><div><h1>Hallo ${esc(DB.vorname(p))} 👋</h1><p class="sub">Deine Meldungen · Top ${esc(p.tuer)}${meine.some(m => !DB.gehoertZu(m, p.id)) ? ' · auch die Deiner Mitwohnenden' : ''}</p></div>
+  let h = `<div class="row spread"><div><h1>Hallo ${esc(DB.vorname(p))} 👋</h1><p class="sub">Deine Meldungen${p.tuer && p.tuer !== '–' ? ' · Top ' + esc(p.tuer) : ''}${meine.some(m => !DB.gehoertZu(m, p.id)) ? ' · auch die Deiner Mitwohnenden' : ''}</p></div>
     <button class="btn primary" data-a="gehe" data-v="neu">+ Neue Meldung</button></div>`;
   for (const m of DB.faelligeAbfragen(p.id)) {
     h += `<form class="card ask" data-f="abfrage" data-id="${m.id}">
@@ -928,6 +928,7 @@ function zeigeAnhInfo(m) {
 
 // ---------- Zeichnen ----------
 function zeichne() {
+  if (!DB.person(S.personId)) S.personId = DB.d.personen[0].id; // z. B. ohne Beispieldaten
   S.hvAnh = new Set(); S.hvExtra = [];
   DB.verschickeAbfragen();
   DB.verschickePrio(Object.fromEntries([1, 2, 3].map(n => [n, DRINGLICHKEIT[n].lang])));

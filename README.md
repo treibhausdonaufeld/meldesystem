@@ -1,5 +1,7 @@
 # Meldesystem Treibhaus Donaufeld
 
+> **Diese Fassung enthält keine Beispieldaten.** Die App startet leer mit einer Platzhalter-Person. Zum Ausprobieren mit erfundenen Beispielen: https://christianhaake123.github.io/Meldesystem/
+
 Internes Meldesystem für Schäden und Störungen im Haus. Ziel ist eine Nextcloud-App für
 `wir.treibhausdonaufeld.at`. Derzeit gibt es einen **Prototyp zum Ausprobieren**, noch ohne Anbindung.
 
@@ -34,6 +36,8 @@ Texten, die per Email oder Matrix weitergegeben wird.
 
 `app.js` spricht ausschließlich über `DB` (und `KI`) mit den Daten. Für die Anbindung müssen deshalb nur
 diese beiden Objekte ersetzt werden.
+
+Zwei Fassungen: Hier (und auf GitHub Pages) liegt der Prototyp **mit** erfundenen Beispieldaten (`prototyp/beispiele.js`). Im Repo der Organisation (github.com/treibhausdonaufeld/meldesystem) liegt dieselbe App **ohne** Beispieldaten; sie wird mit `node fabs-export.js` dorthin übertragen.
 
 Lokal starten: Ordner `prototyp/` mit einem beliebigen statischen Webserver ausliefern,
 zum Beispiel `npx serve prototyp`.
