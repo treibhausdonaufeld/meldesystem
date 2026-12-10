@@ -18,7 +18,7 @@ Alle Interaktionen werden mit Datum und Uhrzeit im Verlauf der Meldung gespeiche
 - Umschalter „Meine Meldungen | Hausmeisterei“ oben in der linken Leiste, nur für die Hausmeisterei sichtbar.
 - Dringlichkeit in 3 Stufen: 1. dringend · 2. sollte bald erledigt werden · 3. hat Zeit, darf aber nicht vergessen werden.
 - Matrix als Kontaktweg schon beim Melden wählbar; der Versand über Matrix kommt später.
-- Ticketnummern (vorläufig, Vorschlag aus der Hausmeisterei vom 02.12.2026): Top der meldenden Person, Jahr, laufende Nummer im Jahr, z. B. `07-2026-052`. Ohne Top `00`, die Nummer beginnt jedes Jahr mit 001. Ältere Stände im Format `TH-JJJJ-0001` werden beim Laden umgestellt, auch in Texten und Emails.
+- Ticketnummern: Jahr-Monat-laufende Nummer, z. B. `2026-12-052` (Beschluss Hausmeistereitreffen, umgesetzt 10.12.2026). Der Monat ist der Monat der Meldung, die Nummer zählt das ganze Jahr durch und beginnt jedes Jahr mit 001. Ältere Stände (`TH-2026-0001`, `07-2026-001`) werden beim Laden nach Datum neu durchnummeriert, auch in Texten und Emails.
 - Erst Prototyp mit erfundenen Daten, dann Anbindung.
 
 ## Ergänzt am 29.11.2026 (zweite Runde)
@@ -161,9 +161,11 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 
 - Die ganze App ist neu in Python mit **NiceGUI** geschrieben (Oberfläche und Server in einem Prozess); der Browser-Prototyp (`prototyp/`) ist entfallen, seine Abläufe und Texte sind übernommen.
 - **SQLite** bleibt, jetzt mit eigenen Tabellen (Personen, Gruppen, Mitgliedschaften, Räume, Meldungen, Verlauf, Emails, Anhänge …) und **Migrationen** (`meldesystem/migrations/`): beim Start automatisch, vorher Sicherung nach `/data/backups`, Rollback bei Fehlern.
-- **Organisations-API (neue Spezifikation):** Mitglieder bringen jetzt ihre **Top-Nummer** mit (`top`). Damit sehen Mitwohnende die Meldungen ihrer Wohnung, und Ticketnummern beginnen mit dem Top.
+- **Organisations-API (neue Spezifikation):** Mitglieder bringen jetzt ihre **Top-Nummer** mit (`top`). Damit sehen Mitwohnende die Meldungen ihrer Wohnung.
 - **Räume und Zuständigkeit:** Die API hat keinen Endpunkt für Räume und keine Zuordnung Raum → Gruppe. Bis es ihn gibt: von Hand unter „Räume & Zuständigkeit“, `ROOM_GROUPS`, oder automatisch über den Gruppennamen; ein künftiges `/api/v1/rooms` wird schon abgefragt. Ansprechperson = Koordination der Gruppe, sonst Delegierte, oder von Hand gesetzt (mit Vertretung). Sie wird über neue Meldungen informiert und sieht sie unter „Mein Bereich“.
 - **Aussehen** wie neu.treibhausdonaufeld.at: Farben, Schrift Kumbh Sans, Logo; hell und dunkel nach Systemeinstellung.
+
+- **Beschlüsse des Hausmeistereitreffens in NiceGUI (10.12.2026):** alle Punkte unter „Umgesetzt (10.12.2026)“ sind auch in der NiceGUI-App umgesetzt. Migration `m0003` nummeriert bestehende Meldungen auf Jahr-Monat-Nummer um (auch in Texten, Betreffzeilen und Verlauf); alte Nummern bleiben als Verweis, damit Antworten der HV weiter zugeordnet werden. Push über Matrix je Person (`kind='push'`, in der Nachtruhe mit `not_before`). Wie im Prototyp ohne Beispieldaten: die App startet leer, Beispiele nur mit `SEED_EXAMPLES=true`.
 
 ## Offen
 
@@ -176,12 +178,37 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Server: Kann der Mailserver Plus-Adressen (`hausmeisterei+TICKET@…`)? Dann `MAIL_PLUS_ADDRESSING=true`.
 - Server: Bot-Konto für Matrix anlegen und in den Raum einladen; authentik-Anwendung anlegen; Adresse der HV (`HV_EMAIL`, `HV_DOMAINS`).
 
+## Ergebnisse des Hausmeistereitreffens (eingetragen 10.12.2026)
+
+Antworten auf die Fragen unten: SAG beim Abschluss informieren **ja**; Verbindung zu den Emails des Vorstands **noch zu klären**. Neu beschlossen bzw. gewünscht:
+
+- **Push bei „dringend“:** Stuft die meldende Person eine Meldung als dringend ein, bekommen die Hausmeister eine Push-Benachrichtigung über Matrix.
+- **Nachricht nach der Meldung an die HV:** Direkt nach der Meldung an die HV schlägt das System eine Nachricht an die betroffenen Personen (MelderIn, Ansprechperson) vor. Ein Hausmeister bearbeitet und schickt sie ab oder lehnt sie ab; nichts geht automatisch raus.
+- **Telefonnummer:** In dieser Nachricht (nach Meldung an HV oder Gewerk) steht: „Wir melden Deine Telefonnummer zwecks Kontaktaufnahme an die Hausverwaltung weiter.“
+- **Alternative Kontaktperson:** Die Hausmeisterei kann eine andere Kontaktperson angeben und wieder deaktivieren.
+- **Zusätzliche Kontaktperson beim Melden:** Im Formular „Neue Meldung“ gibt es „Zusätzliche Kontaktperson informieren“: eine Person aus der Kontaktliste wählen, mit Plus weitere.
+- **Ticketnummer:** Jahr/Monat/fortlaufende Nummer (ersetzt Top-Jahr-Nummer).
+- **Bündeln erst nach der Erstmeldung:** Solange die Erstmeldung an die HV nicht verschickt ist, ist die Bündelung nicht sichtbar; erst nach dem Versand möglich.
+- **Gewährleistung:** Neues Haus, viele Mängel fallen unter die Gewährleistung des Generalunternehmers und müssen erst bis Juni 2029 repariert werden. Die Hausmeister markieren solche Meldungen, im Meldebereich und in der Kachel Bearbeitungsstand.
+- **Reinigung:** In der Kachel Maßnahmen ein zweiter Knopf „Weiterleiten an die Reiniger“, vorerst gesperrt. Die Reiniger bekommen später eine eigene Meldeliste (noch zu entwickeln).
+
+### Umgesetzt (10.12.2026)
+
+- **SAG beim Abschluss:** ganz automatisch, kurz und förmlich (`DB.hvAbschlussMelden()`). Gilt, wenn die HV die Meldung schon kennt, egal ob MelderIn oder Hausmeisterei abschließt. Betreff „Erledigt: Nummer (Ihre Nummer): Titel“, steht im Verlauf.
+- **Push bei „dringend“:** jede Person der Hausmeisterei bekommt eine eigene Matrix-Nachricht (`DB.pushDringend()`), beim Melden und wenn die meldende Person später auf dringend hochstuft. Nachtruhe stellt jeder Hausmeister in der linken Spalte selbst ein (Karte „Push“, von/bis); in dieser Zeit kommt der Push erst am Ende der Nachtruhe. Voreinstellung: keine Nachtruhe.
+- **Nachricht nach der Meldung an die HV:** Nach der Erstmeldung (einzeln aus der Meldung, gemeinsam unter „An HV melden“) und nach dem Bündeln für ein Gewerk öffnet sich „Betroffene informieren?“: MelderIn, Mitwohnende, Ansprechperson und zusätzliche Kontaktpersonen zum An- und Abwählen, ein Text mit Platzhaltern, „Senden“ oder „Nicht senden“. Bei der Person, deren Nummer an die HV geht, steht der Satz „Wir melden Deine Telefonnummer zwecks Kontaktaufnahme an die Hausverwaltung weiter.“ Nicht beim Nachfragen. Kein Haken zur Einwilligung beim Melden (Beschluss).
+- **Alternative Kontaktperson:** nur für diese Meldung, in der Hausmeisterei-Ansicht unter „Ansprechperson für HV und Firmen“: Person aus dem Haus oder frei mit Telefon, per Haken deaktivierbar, entfernbar. Sie ersetzt dann überall die Ansprechperson (auch in den Emails an die HV).
+- **Zusätzliche Kontaktperson beim Melden:** Auswahl aus der Kontaktliste, „＋ weitere“; wird beim Melden informiert, bekommt alle Nachrichten an die meldende Person mit und sieht die Meldung unter „Meine Meldungen“ (`zusatzIds`, `DB.istZusatz()`).
+- **Bündeln erst nach der Erstmeldung:** In der Pille „Nachricht an die Hausverwaltung“ fehlen die Bündel-Knöpfe, bis die Erstmeldung raus ist; vorher heißt sie „An die Hausverwaltung melden“ und enthält den Text einer Erstmeldung.
+- **Gewährleistung GU:** nur ein Markieren zur Übersicht (`gewaehrleistung`). Markieren in der Kachel Bearbeitungsstand und für mehrere in der Aktionsbox unter „Alle Meldungen“. Lila Marke in Liste und Kopf, beim Gruppieren nach Dringlichkeit eigene Gruppe „Gewährleistung GU“ mit „Liste für GU“ (Excel), Spalte in jedem Export, keine Erinnerungen an die SAG, ab 31.03.2029 Erinnerung an die Hausmeisterei (Frist 30.06.2029). Sechs Beispielmeldungen sind markiert.
+- **Reinigung:** zweiter Knopf „An die Reinigung weiterleiten“ in der Kachel Maßnahmen, gesperrt mit Hinweis „kommt später“.
+
 ## Fragen fürs Hausmeistereitreffen
 
-- Automatisch die SAG informieren, wenn ein Fall abgeschlossen ist? Derzeit geht beim Abschließen nichts automatisch raus; die SAG erfährt es nur über „Nachricht an die Hausverwaltung“. (notiert 02.12.2026)
-- Brauchen wir eine Verbindung der Emails vom Vorstand an die HV (z. B. Heizungsproblematik)? Falls ja, wie könnte sie aussehen? (notiert 02.12.2026) Denkbare Wege als Gesprächsgrundlage:
+- Automatisch die SAG informieren, wenn ein Fall abgeschlossen ist? Derzeit geht beim Abschließen nichts automatisch raus; die SAG erfährt es nur über „Nachricht an die Hausverwaltung“. (notiert 02.12.2026) → **Ja** (Treffen).
+- Brauchen wir eine Verbindung der Emails vom Vorstand an die HV (z. B. Heizungsproblematik)? Falls ja, wie könnte sie aussehen? (notiert 02.12.2026) → **noch zu klären** (Treffen). Denkbare Wege als Gesprächsgrundlage:
   - **Nur sichtbar machen:** Der Vorstand setzt das Postfach der Hausmeisterei in CC. Die Hausmeisterei trägt Wichtiges von Hand in die passende Meldung ein.
   - **In den Verlauf übernehmen:** Emails, die eine Ticketnummer im Betreff tragen (oder an das Meldesystem weitergeleitet werden), landen automatisch im Verlauf der Meldung, so wie die Antworten der HV.
   - **Eigener Vorgang für Hausthemen:** Ein übergeordneter Vorgang „Heizung“ beim Vorstand, mit dem alle Einzelmeldungen dazu verknüpft sind. Die Hausmeisterei sieht den Stand des Vorstands, die MieterInnen bekommen eine gemeinsame Info.
   - **Getrennt lassen:** Vorstandsthemen bleiben außerhalb; in betroffenen Meldungen steht nur ein Hinweis „wird vom Vorstand mit der HV geklärt“.
-- Fehlt Euch sonst noch etwas? (notiert 02.12.2026)
+- Fehlt Euch sonst noch etwas? (notiert 02.12.2026) → siehe „Ergebnisse des Hausmeistereitreffens“.

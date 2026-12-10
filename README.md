@@ -44,7 +44,8 @@ docker compose up -d      # baut das Image, Daten liegen im Volume meldesystem-d
 Fertige Images baut GitHub Actions bei jedem Push auf `main` als `ghcr.io/treibhausdonaufeld/meldesystem:latest`.
 Die App braucht einen Reverse-Proxy mit HTTPS (und Websockets) davor und läuft als **ein** Prozess.
 
-Lokal ohne Docker und ohne Anmeldung (Probebetrieb mit erfundenen Beispieldaten, Person links wählbar):
+Lokal ohne Docker und ohne Anmeldung (Probebetrieb, Person links wählbar). Die App startet **ohne Beispieldaten**, mit einer
+Platzhalter-Person der Hausmeisterei; erfundene Beispiele gibt es mit `SEED_EXAMPLES=true`:
 
 ```bash
 pip install -r requirements-dev.txt
@@ -102,6 +103,16 @@ Mitwohnende im selben Top sehen die Meldungen ihrer Wohnung.
 
 Die Matrix-ID entsteht aus `MATRIX_USER_TEMPLATE`, die Email kommt bei der Anmeldung aus authentik (oder `EMAIL_TEMPLATE`).
 
+## Beschlüsse des Hausmeistereitreffens
+
+- **Push bei „dringend“:** jede Person der Hausmeisterei bekommt eine Matrix-Nachricht (beim Melden und beim Hochstufen
+  durch die meldende Person); Nachtruhe stellt jede Person links unter „Push“ ein, der Push kommt dann am Ende der Nachtruhe.
+- **Betroffene informieren?** Nach der Erstmeldung an die HV (einzeln, gebündelt, je Gewerk) schlägt die App eine Nachricht an
+  MelderIn, Mitwohnende, Ansprechperson und zusätzliche Kontaktpersonen vor, mit dem Satz zur Telefonnummer. Nichts geht automatisch raus.
+- **Alternative Kontaktperson** je Meldung (Hausmeisterei) und **zusätzliche Kontaktpersonen** beim Melden.
+- **Bündeln erst nach der Erstmeldung**, **Gewährleistung GU** (Markierung, eigene Gruppe, „Liste für GU“, keine Erinnerungen an
+  die SAG, Erinnerung ab 31.03.2029) und ein gesperrter Knopf **„An die Reinigung weiterleiten“** (kommt später).
+
 ## Meldungen per Matrix und Email
 
 - **Matrix:** Ein Bot-Konto liest `MATRIX_ROOM`. Jede neue Nachricht wird eine Meldung (Ort und Top werden aus dem Text erkannt),
@@ -113,10 +124,13 @@ Die Matrix-ID entsteht aus `MATRIX_USER_TEMPLATE`, die Email kommt bei der Anmel
 
 ## Hausverwaltung nur per Email, alles bei der Meldung
 
-Jede Email an die HV trägt die Ticketnummer(n) im Betreff (`[07-2026-052]`), eine eigene Message-ID und verweist
+Jede Email an die HV trägt die Ticketnummer(n) im Betreff (`[2026-12-052]`), eine eigene Message-ID und verweist
 auf die bisherigen Emails der Meldung (ein Faden). Optional bekommt jede Email eine eigene Antwortadresse
-`hausmeisterei+07-2026-052@…` (`MAIL_PLUS_ADDRESSING=true`). Antworten der HV werden zugeordnet über
+`hausmeisterei+2026-12-052@…` (`MAIL_PLUS_ADDRESSING=true`). Antworten der HV werden zugeordnet über
 In-Reply-To/References, die Plus-Adresse, die Ticketnummer im Betreff oder im Text. Bei gebündelten Emails bekommt
 jede Meldung ihren Absatz, die Vorgangsnummer der HV wird übernommen, der Stand springt auf „Gemeldet“.
+Ticketnummern sind Jahr-Monat-Nummer (`2026-12-052`: Monat der Meldung, die Nummer zählt das Jahr durch). Ältere
+Nummern (`07-2026-001`) wurden beim Update neu vergeben; Antworten, die noch die alte Nummer tragen, werden trotzdem
+zugeordnet. Kennt die HV eine Meldung, bekommt sie beim Abschluss automatisch eine kurze Email „Erledigt: …“.
 Was nicht zuzuordnen ist, steht im Posteingang und wird dort einer Meldung zugeordnet; spätere Antworten im selben
 Faden landen dann von selbst dort.
