@@ -174,7 +174,7 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Referenz-Emails für den Ton der Entwürfe folgen.
 - Altbestand an Meldungen (bisher per Email) folgt; bis dahin erfundene Beispiele.
 - Server: Wie greift der Server auf `log.treibhausdonaufeld.at` zu? Die API ist hinter dem Single Sign-on; ein Token (`ORG_API_TOKEN`) oder eine Freigabe für den Server ist nötig.
-- Raumnamen aus der API weichen teils von den bisherigen Orten ab (z. B. „Viertelsaal“): Sobald die API Gemeinschaftsräume liefert, gelten ihre Namen; mitgelieferte Orte, die sie nicht kennt, werden ausgeblendet. Prüfen, ob dabei Orte fehlen (Gänge, Stiegenhaus, Außenbereich), und diese ggf. von Hand anlegen.
+- Es gibt keine fest eingebauten Räume mehr (Migration `m0005`): nur die aus der API und die von Hand angelegten. Nach dem ersten Abgleich prüfen, ob Orte fehlen, die die API nicht kennt (Gänge, Stiegenhaus, Außenbereich, Aufzug), und diese von Hand anlegen.
 - Server: Kann der Mailserver Plus-Adressen (`hausmeisterei+TICKET@…`)? Dann `MAIL_PLUS_ADDRESSING=true`.
 - Server: Bot-Konto für Matrix anlegen und in den Raum einladen; authentik-Anwendung anlegen; Adresse der HV (`HV_EMAIL`, `HV_DOMAINS`).
 

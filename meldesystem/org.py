@@ -11,8 +11,8 @@ Daraus entstehen:
 GET /api/v1/rooms    -> alle Räume mit Stockwerk: Tops (kind=private) mit Bewohner*innen, Gemeinschaftsräume
                         (kind=community) mit den Gruppen, die den Raum auf ihrer Seite nennen, samt Koordination
 
-Räume: Liefert die API Gemeinschaftsräume, ist sie für diese maßgeblich (mitgelieferte Räume, die sie nicht kennt,
-werden ausgeblendet; von Hand angelegte bleiben). Tops landen in eigenen Tabellen; ihre Bewohner*innen bekommen die
+Räume: Gemeinschaftsräume kommen nur aus der API oder werden von Hand angelegt; es gibt keine fest eingebauten mehr
+(Räume, die die API nicht mehr liefert, werden ausgeblendet; von Hand angelegte bleiben immer). Tops landen in eigenen Tabellen; ihre Bewohner*innen bekommen die
 Top-Nummer, damit sie die Meldungen ihrer Wohnung sehen. Wohnung, Balkon und Sonstiges bleiben als Orte zum Melden.
 
 Zuständige Gruppe(n) je Raum, mit absteigendem Vorrang:
@@ -63,7 +63,7 @@ def abrufen(client: httpx.Client | None = None) -> tuple[list[dict], list[dict],
     return mitglieder.json().get('members', []), gruppen.json().get('groups', []), raeume
 
 
-SYMBOLE = [(r'küche|kochen', '🍳'), (r'sauna', '🧖'), (r'werkstatt', '🔧'), (r'wasch', '🧺'), (r'fahrrad|rad', '🚲'), (r'garten|grün', '🌻'),
+SYMBOLE = [(r'wasch', '🧺'), (r'küche|kochen', '🍳'), (r'sauna', '🧖'), (r'werkstatt', '🔧'), (r'fahrrad|rad', '🚲'), (r'garten|grün', '🌻'),
            (r'außen|hof|terrasse|dach', '🌳'), (r'saal|multifunktion|veranstaltung', '🎪'), (r'gäste', '🛏️'), (r'bibliothek|lese', '📚'),
            (r'jugend', '🎧'), (r'spiel|kinder', '🧸'), (r'lager|einlagerung|keller|abstell', '📦'), (r'food|speis', '🥕'), (r'bewegung|yoga|sport', '🤸'),
            (r'ruhe', '🛋️'), (r'stiege|treppe', '🪜'), (r'gang|flur|eingang|tür', '🚪'), (r'büro|arbeit|cowork', '💻'), (r'musik|probe', '🎵'),
@@ -114,14 +114,14 @@ def raeume_uebernehmen(api_raeume: list[dict]) -> dict:
                     db.x('INSERT INTO groups(name,parent,active) VALUES(?,NULL,1) ON CONFLICT(name) DO UPDATE SET active=1', (g['name'],))
             if alt:
                 db.x("UPDATE rooms SET floor=?, label=?, active=1, source=CASE WHEN source='manual' THEN 'manual' ELSE 'org' END, "
-                     "area=CASE WHEN source='seed' THEN area ELSE ? END WHERE name=?", (floor, r.get('label') or name, stockwerk(floor), name))
+                     "area=CASE WHEN source='manual' THEN area ELSE ? END WHERE name=?", (floor, r.get('label') or name, stockwerk(floor), name))
             else:
                 db.x("INSERT INTO rooms(name,icon,kind,area,sort,floor,label,source) VALUES(?,?,'common',?,?,?,?,'org')",
                      (name, symbol(name), stockwerk(floor), 300 + (floor or 0), floor, r.get('label') or name))
-        if gemeinschaft:
-            # die API ist maßgeblich: mitgelieferte Gemeinschaftsräume, die sie nicht kennt, ausblenden
-            namen = [r['name'].strip() for r in gemeinschaft]
-            db.x(f"UPDATE rooms SET active=0 WHERE kind='common' AND source='seed' AND name NOT IN ({','.join('?' * len(namen))})", namen)
+        # Gemeinschaftsräume gibt es nur aus der API oder von Hand: was die API nicht mehr liefert, wird ausgeblendet
+        # (alte Meldungen behalten ihren Ort); von Hand angelegte Räume bleiben immer
+        namen = [r['name'].strip() for r in gemeinschaft] or ['']
+        db.x(f"UPDATE rooms SET active=0 WHERE kind='common' AND source IN ('org','seed') AND name NOT IN ({','.join('?' * len(namen))})", namen)
         if tops:
             db.x('UPDATE tops SET active=0')
             db.x('DELETE FROM top_residents')

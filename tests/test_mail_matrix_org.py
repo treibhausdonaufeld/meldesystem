@@ -178,4 +178,10 @@ def test_organisation_mit_top_und_raeumen(umgebung, monkeypatch):
     assert store.raum_gruppen('Sauna') == ['AG Viertel'] and store.raum('Sauna')['group_source'] == 'manual'
     store.raum_gruppe_setzen('Sauna', None)  # zurück zur API
     assert store.raum_gruppen('Sauna') == ['Raumteam Sauna', 'Werkzeug-AG']
+    # Räume nur aus der API: was sie nicht mehr liefert, wird ausgeblendet; von Hand angelegte bleiben immer
+    assert not store.raum('Fahrradkeller')['active']  # aus der API, dort nicht mehr dabei
+    org.uebernehmen(mitglieder, gruppen, [r for r in api_raeume if r['name'] not in ('Viertelsaal', 'Werkstatt')])
+    namen = {r['name'] for r in store.raeume()}
+    assert 'Viertelsaal' not in namen and 'Werkstatt' in namen and store.raum('Werkstatt')['source'] == 'manual'
+    assert store.raum('Viertelsaal')['name'] == 'Viertelsaal'  # bleibt für alte Meldungen auflösbar
     assert store.raum_kontakt('Werkstatt')['id'] == 'lu'

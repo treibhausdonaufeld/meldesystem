@@ -14,7 +14,10 @@ def test_frisch_und_wiederholt(tmp_path):
     s = migrations.stand(pfad)
     assert s['aktuell'] == s['neueste'] and s['offen'] == []
     assert migrations.migrieren(pfad) == []  # nichts zu tun
-    assert sqlite3.connect(pfad).execute("SELECT COUNT(*) FROM rooms").fetchone()[0] > 30
+    # keine fest eingebauten Gemeinschaftsräume, nur die Orte zum Melden
+    con = sqlite3.connect(pfad)
+    assert {r[0] for r in con.execute('SELECT name FROM rooms WHERE active=1')} == {'Wohnung', 'Balkon', 'Sonstiges'}
+    assert not con.execute("SELECT 1 FROM rooms WHERE kind='common'").fetchone()
 
 
 def test_sicherung_und_rollback(tmp_path, monkeypatch):

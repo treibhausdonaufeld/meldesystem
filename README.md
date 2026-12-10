@@ -91,9 +91,10 @@ geliefert wird, bleibt für alte Meldungen erhalten, verliert aber alle Rechte.
 **Räume (`GET /api/v1/rooms`):**
 
 - **Gemeinschaftsräume** (`kind=community`) werden mit Stockwerk, Anzeigename und einem passenden Symbol angelegt, gruppiert
-  nach Stockwerk. Liefert die API Gemeinschaftsräume, ist sie maßgeblich: mitgelieferte Räume aus `m0002_raeume.py`, die sie
-  nicht kennt, werden ausgeblendet (alte Meldungen behalten ihren Ort); von Hand angelegte bleiben. Wohnung, Balkon und
-  Sonstiges bleiben als Orte zum Melden.
+  nach Stockwerk. Es gibt **keine fest eingebauten Räume**: Gemeinschaftsräume kommen nur aus der API oder werden unter
+  „Räume & Zuständigkeit“ von Hand angelegt. Von Hand angelegte Räume bleiben immer; Räume, die die API nicht mehr
+  liefert, werden ausgeblendet (alte Meldungen behalten ihren Ort). Fest bleiben nur die Orte zum Melden: Wohnung, Balkon
+  und Sonstiges.
 - **Zuständige Gruppen** sind die Gruppen, die den Raum auf ihrer Seite nennen, oft mehrere. Alle sind zuständig (sehen die
   Meldungen unter „Mein Bereich“, ihre Ansprechpersonen werden informiert); die erste ist maßgeblich für die Ansprechperson
   in Emails an die HV.

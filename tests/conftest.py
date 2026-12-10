@@ -30,6 +30,10 @@ def umgebung(tmp_path, monkeypatch):
         {'id': 'aylin', 'name': 'Aylin Probe', 'top': '21', 'email': 'aylin@example.org'},
     ]:
         store.person_anlegen(p)
+    # Räume gibt es nur aus der Organisations-API oder von Hand: hier wie von der API geliefert (Werkstatt von Hand)
+    for name in ('Waschküche', 'Fahrradkeller', 'Sauna', 'Dachterrasse'):
+        d.x("INSERT INTO rooms(name,icon,kind,area,sort,floor,label,source) VALUES(?,'📍','common','Keller',300,-1,?,'org')", (name, name))
+    store.raum_anlegen('Werkstatt', '🔧', 'Keller')
     d.x("INSERT INTO groups(name) VALUES('Hausmeisterei')")
     d.x("INSERT INTO memberships(person_id, group_name, role) VALUES('jonas','Hausmeisterei','member')")
     yield d

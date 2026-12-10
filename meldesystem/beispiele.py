@@ -85,6 +85,13 @@ HV_ANTWORTEN = ['Die Firma ist beauftragt und meldet sich wegen eines Termins.',
 ABSCHLUSS = ['Handwerker war da, funktioniert wieder.', 'Ist repariert, danke!', 'Wurde getauscht, alles in Ordnung.', 'Hat sich erledigt.']
 
 # Gruppen wie aus log.treibhausdonaufeld.at: (Name, Obergruppe, {Vorname: Rolle})
+# erfundene Gemeinschaftsräume mit Stockwerk, wie sie die Organisations-API liefern würde
+RAEUME = [('Haustür vorne', 0), ('Stiegenhaus', 0), ('Gang Stock 2', 2), ('Gang Stock 3', 3), ('Fahrradkeller', -1), ('Werkstatt', -1), ('Waschküche', -1),
+          ('Einlagerungsraum', -1), ('Sauna', -1), ('Gemeinschaftsküche', 0), ('Multifunktionsraum', 0), ('Foodcoop', 0), ('Bibliothek', 1),
+          ('Gästezimmer', 1), ('Spielraum', 0), ('Garten', 0), ('Außenbereich', 0), ('Aufzug', 0),
+          ('Bewegungsraum', 0), ('Fahrradkäfig Erdgeschoss', 0), ('Gang Stock 4', 4), ('Gang Stock 5', 5), ('Haustür hinten', 0), ('Lager', -1),
+          ('Quartiersküche', 0), ('Ruheraum', -1), ('Viertelraum', 0)]
+
 GRUPPEN = [
     ('Arbeitsgruppen', None, {}),
     ('Hausmeisterei', 'Arbeitsgruppen', {'Jonas': 'coordination', 'Theo': 'member'}),
@@ -117,8 +124,15 @@ def laden() -> bool:
         if top and top != '–':
             tops.setdefault(str(top), []).append({'username': _uid(name), 'displayname': name})
     # wie GET /api/v1/rooms?kind=private: Tops mit Bewohner*innen (Gemeinschaftsräume bleiben die mitgelieferten)
-    org.uebernehmen(mitglieder, gruppen, [{'name': t, 'label': f'Top {t}', 'floor': int(t) // 10 if t.isdigit() else None, 'kind': 'private',
-                                          'residents': leute, 'groups': []} for t, leute in tops.items()])
+    api = [{'name': t, 'label': f'Top {t}', 'floor': int(t) // 10 if t.isdigit() else None, 'kind': 'private', 'residents': leute, 'groups': []}
+           for t, leute in tops.items()]
+    # Gemeinschaftsräume wie aus GET /api/v1/rooms (es gibt keine fest eingebauten Räume)
+    gruppennamen = [g for g, _, _ in GRUPPEN]
+    for name, floor in RAEUME:
+        g = org.auto_gruppe(name, gruppennamen)
+        api.append({'name': name, 'label': name, 'floor': floor, 'kind': 'community', 'residents': [],
+                    'groups': [{'name': g, 'parent_group': None, 'coordination': []}] if g else []})
+    org.uebernehmen(mitglieder, gruppen, api)
     with db.tx():
         for i, (name, _top) in enumerate(PERSONEN):
             store.person_aendern(_uid(name), email=f'{_uid(name)}@example.org', phone=f'0660 000 00 {i + 1:02d}', matrix=f'@{_uid(name)}:example.org', source='example')
