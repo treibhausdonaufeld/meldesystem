@@ -6,13 +6,19 @@ from nicegui import ui
 
 from .. import org, store
 from ..config import settings
-from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, STATUS_KURZ, datum, tage_text, zeit
+from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, GW_ENDE, STATUS_KURZ, datum, tage_text, zeit
 from .layout import leer, live, seite
 from .meldung import dokument_dialog, hv_dialog
 from .mieter import ticket_karte
 
 SORTIERUNG = {'dringend': 'Dringlichkeit', 'neu': 'Neueste zuerst', 'alt': 'Älteste zuerst', 'aktiv': 'Zuletzt geändert'}
-GRUPPIERUNG = {'': 'Keine', 'status': 'Stand', 'trade': 'Gewerk', 'area': 'Bereich', 'group': 'Zuständige Gruppe'}
+GRUPPIERUNG = {'': 'Keine', 'urgency': 'Dringlichkeit', 'status': 'Stand', 'trade': 'Gewerk', 'area': 'Bereich', 'group': 'Zuständige Gruppe'}
+GW_GRUPPE = '🛡️ Gewährleistung GU'
+
+
+def _gw_csv() -> None:
+    """Alle offenen Gewährleistungs-Mängel als Tabelle für den Generalunternehmer."""
+    ui.download.content(store.csv_export(store.gw_offen()), f'Gewaehrleistung-GU-{datetime.now():%Y-%m-%d}.csv', 'text/csv')
 
 
 def _sortiert(ts: list[dict], art: str) -> list[dict]:
@@ -22,6 +28,9 @@ def _sortiert(ts: list[dict], art: str) -> list[dict]:
 
 
 def _gruppe(t: dict, art: str) -> str:
+    if art == 'urgency':
+        # Gewährleistung GU bekommt beim Gruppieren nach Dringlichkeit eine eigene Gruppe
+        return 'Abgeschlossen' if t['status'] == 'erledigt' else GW_GRUPPE if t.get('warranty') else f'{t["urgency"]}. {DRINGLICHKEIT[t["urgency"]]["lang"]}'
     if art == 'status':
         return STATUS_KURZ[t['status']]
     if art == 'trade':
@@ -77,6 +86,10 @@ def alle_meldungen(request: Request):
                 ui.label(f'{n} ausgewählt')
                 ui.button('An HV melden', icon='send', on_click=lambda: hv_dialog(ts, p)).props('flat color=white no-caps')
                 ui.button('Nachricht an alle Meldenden', icon='chat', on_click=lambda: sammel_dialog(ts, p)).props('flat color=white no-caps')
+                with ui.button('Gewährleistung GU', icon='shield').props('flat color=white no-caps'):
+                    with ui.menu():
+                        ui.menu_item('Markieren', on_click=lambda: ui.notify(f'{store.sammel_gewaehrleistung([t["id"] for t in ts], True, p)} markiert.'))
+                        ui.menu_item('Markierung entfernen', on_click=lambda: ui.notify(f'{store.sammel_gewaehrleistung([t["id"] for t in ts], False, p)} geändert.'))
                 ui.button('CSV', icon='download', on_click=lambda: ui.download.content(store.csv_export(ts), f'meldungen-{datetime.now():%Y-%m-%d}.csv', 'text/csv')
                           ).props('flat color=white no-caps')
                 ui.button('Auswahl aufheben', on_click=lambda: (auswahl['ids'].clear(), leiste.refresh(), liste.refresh())).props('flat color=white no-caps')
@@ -107,8 +120,15 @@ def alle_meldungen(request: Request):
             gruppen: dict[str, list] = {}
             for t in ts:
                 gruppen.setdefault(_gruppe(t, f['gruppe']), []).append(t)
+            if f['gruppe'] == 'urgency':
+                gruppen = dict(sorted(gruppen.items(), key=lambda kv: (kv[0] == 'Abgeschlossen', kv[0] == GW_GRUPPE, kv[0])))
             for name, liste_ in gruppen.items():
-                if name:
+                if name == GW_GRUPPE:
+                    with ui.row().classes('items-center q-mt-md gap-2'):
+                        ui.label(f'{name} ({len(liste_)})').classes('text-weight-bold')
+                        ui.button('Liste für GU', icon='download', on_click=_gw_csv).props('outline dense no-caps').tooltip(
+                            'Alle offenen Gewährleistungs-Mängel als Tabelle für den Generalunternehmer')
+                elif name:
                     ui.label(f'{name} ({len(liste_)})').classes('text-weight-bold q-mt-md')
                 for t in liste_:
                     ticket_karte(t, hm=True, auswahl=auswahl)
@@ -219,6 +239,13 @@ def erinnerungen(request: Request):
 
         @ui.refreshable
         def inhalt():
+            if store.gw_erinnerung_faellig():
+                gw = store.gw_offen()
+                with ui.card().classes('hinweis w-full q-pa-md gap-1'):
+                    ui.label(f'🛡️ Gewährleistung GU endet am {datum(GW_ENDE)}').classes('text-weight-bold')
+                    ui.label(f'{len(gw)} {"offene Meldung ist" if len(gw) == 1 else "offene Meldungen sind"} als Gewährleistung markiert. '
+                             'Bitte rechtzeitig mit dem Generalunternehmer klären.').classes('text-sm')
+                    ui.button('Liste für GU', icon='download', on_click=_gw_csv).props('unelevated color=primary no-caps dense')
             hv = store.faellige_hv_erinnerungen()
             ui.label('Keine Antwort der Hausverwaltung').classes('text-weight-bold q-mt-md')
             if not hv:
@@ -345,8 +372,9 @@ def versand(request: Request):
                     ui.icon({'gesendet': 'check_circle', 'fehler': 'error', 'offen': 'schedule', 'nur_gespeichert': 'save'}.get(r['status'], 'help')
                             ).style('color: var(--icon)' if r['status'] != 'fehler' else 'color: var(--err)')
                     with ui.column().classes('gap-0 col'):
-                        ui.link(f'{"✉️" if r["kind"] == "email" else "💬"} {r["subject"]}', '#').on('click.prevent', lambda did=r['document_id']: dokument_dialog(did))
-                        ui.label(f'an {r["recipient"]} · {zeit(r["created"])} · {r["status"]}{": " + r["error"] if r["error"] else ""}').classes('text-xs text-muted')
+                        ui.link(f'{"✉️" if r["kind"] == "email" else "🔔" if r["kind"] == "push" else "💬"} {r["subject"]}', '#').on('click.prevent', lambda did=r['document_id']: dokument_dialog(did))
+                        ui.label(f'an {r["recipient"]} · {zeit(r["created"])} · {r["status"]}{": " + r["error"] if r["error"] else ""}'
+                                 f'{" · nicht vor " + zeit(r["not_before"]) if r["not_before"] and r["status"] == "offen" else ""}').classes('text-xs text-muted')
                     if r['status'] == 'fehler':
                         ui.button('Nochmal', on_click=lambda oid=r['id']: (store.get_db().x("UPDATE outbox SET status='offen', tries=0 WHERE id=?", (oid,)), store.bump())
                                   ).props('flat dense no-caps')

@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 
 from .config import settings
-from .domain import TAG, datum, jetzt, vorname
+from .domain import TAG, TICKET_RE, datum, jetzt, vorname
 
 TOENE = ['sachlich und kurz', 'freundlich und ausführlich', 'mit Nachdruck']
 TOENE_MASSNAHME = ['sachlich und kurz', 'freundlich und ausführlich', 'mit Bitte um Rückmeldung']
@@ -139,6 +139,18 @@ def neu_im_bereich(t: dict, an: dict, gruppe: str, von: str) -> str:
             f'den Stand siehst Du hier:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
 
 
+def zusatz_info(t: dict, an: dict, von: str) -> str:
+    return (f'Hallo {vorname(an["name"])},\n\n{von} hat eine Meldung erstellt und Dich als zusätzliche Kontaktperson angegeben:\n\n'
+            f'{t["id"]}: {t["title"]}\nOrt: {ort(t)}\n\nDu bekommst alle weiteren Nachrichten dazu und siehst die Meldung unter „Meine Meldungen“:\n'
+            f'{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
+def info_nach_hv(absender: str) -> str:
+    """Vorschlag für die Nachricht an die Betroffenen nach der Erstmeldung an die HV (Platzhalter werden je Person ersetzt)."""
+    return (f'Hallo {{Vorname}},\n\ndie Meldung {{Ticket}} („{{Titel}}“) haben wir an die Hausverwaltung weitergegeben.{{Telefonsatz}}\n\n'
+            f'Sobald wir mehr wissen, melden wir uns.\n\nLiebe Grüße\n{vorname(absender)} (Hausmeisterei)')
+
+
 def nachfrage(t: dict, an_vorname: str) -> str:
     return (f'Hallo {an_vorname},\n\nam {datum(t["created"])} hast Du uns gemeldet: „{t["title"]}“ (Ticket {t["id"]}).\n\n'
             f'Ist das Problem inzwischen gelöst? Sag es uns hier mit einem Klick:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
@@ -174,7 +186,7 @@ def kern(text: str, n: int = 230) -> str:
         if not _RAUS.match(z):
             zeilen.append(re.sub(r'^📞 Gespräch mit [^:]*:\s*', '', re.sub(r'\s*(Unsere\s+)?Vorgangsnummer( der HV)?\s*:\s*\S+\.?', '', z, flags=re.I)).strip())
     s = re.sub(r'\s+', ' ', ' '.join(x for x in zeilen if x)).strip()
-    s = re.sub(r'^zu \d{2,3}-\d{4}-\d{3,}\s*(\([^)]*\))?\s*:\s*', '', s, flags=re.I)
+    s = re.sub(r'^zu ' + TICKET_RE.pattern + r'\s*(\([^)]*\))?\s*:\s*', '', s, flags=re.I)
     s = s[:1].upper() + s[1:]
     if len(s) > n:
         k = s[:n]
@@ -203,7 +215,7 @@ def zusammenfassung(t: dict) -> dict:
     def kurz(at):
         return datetime.fromtimestamp(at).strftime('%d.%m.')
 
-    an_hv = [e for e in lauf if e['kind'] == 'hm' and 'an die Hausverwaltung' in e['text']]
+    an_hv = [e for e in lauf if e['kind'] == 'hm' and re.search(r'an die Hausverwaltung (gesendet|gemeldet)', e['text'])]
     hv_rein = [e for e in lauf if e['kind'] == 'hv']
     faeden = []
     for e in an_hv:

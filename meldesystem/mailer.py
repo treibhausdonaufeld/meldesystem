@@ -132,7 +132,7 @@ def _anhaenge(msg: email.message.EmailMessage) -> list[tuple[bytes, str, str]]:
 
 def tickets_finden(msg: email.message.EmailMessage, betreff: str, text: str, von_hv: bool) -> tuple[list[str], str]:
     def vorhanden(ids):
-        return [t for t in dict.fromkeys(ids) if store.meldung(t)]
+        return [t for t in dict.fromkeys(store.echte_id(i) for i in ids) if t]
 
     ids = re.findall(r"<[^>]+>", " ".join(str(msg.get(h, "")) for h in ("In-Reply-To", "References")))
     t = vorhanden(store.tickets_zu_message_ids(ids))

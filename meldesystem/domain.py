@@ -30,10 +30,14 @@ ERFOLG_SPRUECHE = ['Der Fall ist abgeschlossen', 'Case closed', 'Hat sich erledi
                    'Haken dran', 'Problem gelöst', 'Erledigt und abgehakt', 'Das wär’s gewesen', 'Wieder heil', 'Gut gemacht, Haus',
                    'Erledigt, danke', 'Tschüss, Schaden', 'Ein Grund zum Feiern']
 
-TICKET_RE = re.compile(r'\b\d{2,3}-\d{4}-\d{3,}\b')
+# Ticketnummer Jahr-Monat-Nummer (2026-12-052); ältere Nummern (07-2026-001) werden über ticket_aliases aufgelöst
+TICKET_RE = re.compile(r'\b(?:\d{4}-\d{2}|\d{2,3}-\d{4})-\d{3,}\b')
 HVNR_RE = re.compile(r'(?:Vorgangs|Ticket|Auftrags|Bearbeitungs)(?:nummer|nr\.?)\s*:?\s*([A-Z]{1,5}[-/ ]?\d{3,}|\d{4,})', re.I)
 PRIO_WARTEZEIT = 120  # Sekunden bis zur Nachricht über eine geänderte Dringlichkeit
 ERFOLG_TAGE = 3
+# Gewährleistung des Generalunternehmers: Reparatur bis 30.06.2029, Erinnerung an die Hausmeisterei ab 31.03.2029
+GW_ENDE = datetime(2029, 6, 30).timestamp()
+GW_ERINNERN_AB = datetime(2029, 3, 31).timestamp()
 
 
 def jetzt() -> float:
@@ -45,9 +49,10 @@ def gewerk_vorschlag(text: str) -> str:
     return next((name for name, muster in GEWERK_WORTE if re.search(muster, t)), 'Sonstiges')
 
 
-def ticket_nr(top: str, jahr: int, nr: int) -> str:
-    t = str(top or '').strip()
-    return f'{t.zfill(2) if t.isdigit() else "00"}-{jahr}-{nr:03d}'
+def ticket_nr(at: float, nr: int) -> str:
+    """Jahr-Monat-Nummer: Monat der Meldung, die Nummer zählt das ganze Jahr durch (Beschluss 10.12.2026)."""
+    d = datetime.fromtimestamp(at)
+    return f'{d.year}-{d.month:02d}-{nr:03d}'
 
 
 def vorname(name: str) -> str:

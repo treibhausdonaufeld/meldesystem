@@ -40,6 +40,34 @@ def _personenwahl(p: dict) -> None:
     ui.select(leute, value=p['id'] if p['id'] in leute else None, with_input=True, on_change=wechseln).props('dense outlined options-dense').classes('q-px-md w-full')
 
 
+def _push_karte(p: dict) -> None:
+    """Push bei „dringend“ über Matrix; Nachtruhe stellt jede Person der Hausmeisterei selbst ein."""
+    stunden = {h: f'{h:02d}:00' for h in range(24)}
+    with ui.expansion('🔔 Push', value=True).classes('w-full q-px-sm text-sm'):
+        ui.label('Push bei „dringend“').classes('text-weight-bold')
+
+        def speichern(an=None, von=None, bis=None):
+            x = store.person(p['id'])
+            store.nachtruhe_setzen(p['id'], x['quiet_on'] if an is None else an, x['quiet_from'] if von is None else von, x['quiet_to'] if bis is None else bis)
+            hinweis.refresh()
+        an = ui.checkbox('Nachtruhe', value=bool(p.get('quiet_on')), on_change=lambda e: speichern(an=e.value)).props('dense')
+        with ui.row().classes('items-center no-wrap gap-1'):
+            ui.label('von').classes('text-xs')
+            von = ui.select({h: stunden[h] for h in [18, 19, 20, 21, 22, 23, 0]}, value=p.get('quiet_from', 22),
+                            on_change=lambda e: speichern(von=e.value)).props('dense outlined options-dense hide-dropdown-icon').style('width: 72px')
+            ui.label('bis').classes('text-xs')
+            bis = ui.select({h: stunden[h] for h in range(4, 12)}, value=p.get('quiet_to', 7),
+                            on_change=lambda e: speichern(bis=e.value)).props('dense outlined options-dense hide-dropdown-icon').style('width: 72px')
+        von.bind_enabled_from(an, 'value')
+        bis.bind_enabled_from(an, 'value')
+
+        @ui.refreshable
+        def hinweis():
+            x = store.person(p['id'])
+            ui.label(f'Nachts kommt der Push erst um {x["quiet_to"]:02d}:00 Uhr.' if x['quiet_on'] else 'Dringende Meldungen kommen immer sofort.').classes('text-xs text-muted')
+        hinweis()
+
+
 @contextmanager
 def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
     """with seite(request, 'Titel') as p: ... – Kopf, Navigation und Prüfung der Rechte."""
@@ -75,9 +103,12 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
                     _nav_eintrag('/hm', 'dashboard', 'Alle Meldungen', pfad, store.get_db().wert("SELECT COUNT(*) FROM tickets WHERE seen_hm=0 AND status<>'erledigt'", (), 0))
                     _nav_eintrag('/hm/hv', 'send', 'An HV melden', pfad, store.get_db().wert("SELECT COUNT(*) FROM tickets WHERE status='neu'", (), 0))
                     _nav_eintrag('/hm/posteingang', 'mark_email_unread', 'Posteingang', pfad, store.get_db().wert('SELECT COUNT(*) FROM inbox WHERE processed=0', (), 0))
-                    _nav_eintrag('/hm/erinnerungen', 'notifications', 'Erinnerungen', pfad, len(store.faellige_hv_erinnerungen()) + len(store.faellige_weitere()))
+                    _nav_eintrag('/hm/erinnerungen', 'notifications', 'Erinnerungen', pfad,
+                                 len(store.faellige_hv_erinnerungen()) + len(store.faellige_weitere()) + int(store.gw_erinnerung_faellig()))
                     _nav_eintrag('/hm/raeume', 'apartment', 'Räume & Zuständigkeit', pfad)
                     _nav_eintrag('/hm/versand', 'outbox', 'Versand', pfad)
+            if hm:
+                _push_karte(p)
             if settings.dev_mode:
                 _personenwahl(p)
             ui.space()
@@ -88,7 +119,7 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
         yield None
         return
     if settings.dev_mode:
-        ui.label('Probebetrieb ohne Anmeldung: Personen sind wählbar, alle Beispieldaten sind erfunden.').classes('hinweis q-px-md q-py-xs text-sm w-full')
+        ui.label('Probebetrieb ohne Anmeldung: Personen sind wählbar' + (', alle Beispieldaten sind erfunden.' if settings.seed_examples else '.')).classes('hinweis q-px-md q-py-xs text-sm w-full')
     yield p
 
 
@@ -113,6 +144,10 @@ def dringlichkeit_chip(n: int) -> None:
 def stand_chip(status: str) -> None:
     farbe = {'neu': 'warning', 'gemeldet': 'primary', 'erledigt': 'positive'}[status]
     ui.chip(STATUS_KURZ[status]).props(f'dense color={farbe} text-color=white' if status != 'gemeldet' else 'dense color=primary text-color=white')
+
+
+def gw_chip() -> None:
+    ui.chip('🛡️ Gewährleistung GU').props('dense color=purple-7 text-color=white')
 
 
 def leer(text: str) -> None:

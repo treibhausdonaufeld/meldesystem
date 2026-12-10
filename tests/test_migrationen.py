@@ -21,6 +21,7 @@ def test_sicherung_und_rollback(tmp_path, monkeypatch):
     monkeypatch.setattr(config.settings, 'data_dir', tmp_path)
     pfad = tmp_path / 'm.sqlite3'
     migrations.migrieren(pfad, sichern=False)
+    neueste = migrations.verfuegbar()[-1][0]
     con = sqlite3.connect(pfad)
     con.execute("INSERT INTO kv VALUES('x','1')")
     con.commit()
@@ -40,4 +41,4 @@ def test_sicherung_und_rollback(tmp_path, monkeypatch):
     con = sqlite3.connect(pfad)
     assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='neu'").fetchone()  # zurückgerollt
     assert con.execute("SELECT value FROM kv WHERE key='x'").fetchone()[0] == '1'
-    assert list((tmp_path / 'backups').glob('m-v0002-*.sqlite3'))  # Sicherung vor dem Versuch
+    assert list((tmp_path / 'backups').glob(f'm-v{neueste:04d}-*.sqlite3'))  # Sicherung vor dem Versuch

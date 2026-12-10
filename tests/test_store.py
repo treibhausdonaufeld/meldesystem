@@ -1,4 +1,6 @@
 """Fachlogik: Ticketnummern, Dateien, Sichtbarkeit, Räume und Zuständigkeit, Nachfragen."""
+import re
+
 from meldesystem import store, worker
 
 
@@ -8,14 +10,17 @@ def _p(pid):
 
 def test_ticketnummer_und_dateien(umgebung):
     t = store.meldung_anlegen(_p('mira'), 'Heizung kalt', 'Heizkörper kalt', 'Wohnung', 1, ['email'], [(b'hallo', 'x.png', 'image/png'), (b'<svg/>', 'y.svg', 'image/svg+xml')])
-    assert t['id'].startswith('07-') and t['id'].endswith('-001')
+    from datetime import datetime
+    assert re.fullmatch(r'\d{4}-\d{2}-001', t['id']) and t['id'].startswith(datetime.now().strftime('%Y-%m-'))
     assert t['trade'] == 'Heizung & Lüftung' and t['contact'] == 'email'
     assert sorted(a['size'] for a in store.anhaenge(t['id'])) == [5, 6]
     assert all((umgebung.path and store.dateien_ordner() / a['file_id']).exists() for a in store.anhaenge(t['id']))
     t2 = store.meldung_anlegen(_p('mira'), 'Noch was', ort='Balkon')
     assert t2['id'].endswith('-002')
-    # ohne Top-Nummer: 00
-    assert store.meldung_anlegen(_p('mira'), 'Allgemein', ort='Werkstatt', top='')['id'].startswith('00-')
+    # Jahr-Monat-Nummer: Monat der Meldung, die Nummer zählt das ganze Jahr durch
+    alt = datetime(2025, 1, 15).timestamp()
+    assert store.meldung_anlegen(_p('mira'), 'Allgemein', ort='Werkstatt', at=alt)['id'] == '2025-01-001'
+    assert store.meldung_anlegen(_p('mira'), 'Später', ort='Werkstatt', at=datetime(2025, 3, 2).timestamp())['id'] == '2025-03-002'
 
 
 def test_sichtbarkeit(umgebung):

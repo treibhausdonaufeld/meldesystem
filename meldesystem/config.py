@@ -48,7 +48,7 @@ class Settings:
         self.oidc_scopes = e('OIDC_SCOPES', 'openid email profile')
         # Ohne Anmeldung: Personenwechsel und Beispieldaten (nur zum Ausprobieren!)
         self.dev_mode = not self.auth_enabled and _bool('DEV_MODE', True)
-        self.seed_examples = self.dev_mode and _bool('SEED_EXAMPLES', True)
+        self.seed_examples = self.dev_mode and _bool('SEED_EXAMPLES', False)  # ohne Beispieldaten startet die App leer
 
         # Organisationsstruktur (log.treibhausdonaufeld.at, Nextcloud-Bot)
         self.org_api_url = e('ORG_API_URL', '').rstrip('/')

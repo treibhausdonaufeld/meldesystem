@@ -118,7 +118,8 @@ def laden() -> bool:
             store.person_aendern(_uid(name), email=f'{_uid(name)}@example.org', phone=f'0660 000 00 {i + 1:02d}', matrix=f'@{_uid(name)}:example.org', source='example')
         jonas = store.person('jonas')
         reihe = [p for p in PERSONEN if p[0] not in ('Jonas Muster', 'Theo Vorlage')]
-        for i, (titel, text, ort, dring, stand, alter, kontakt) in enumerate(MELDUNGEN):
+        # nach Datum anlegen, damit die Ticketnummern (Jahr-Monat-Nummer) der Reihe nach vergeben werden
+        for i, (titel, text, ort, dring, stand, alter, kontakt) in sorted(enumerate(MELDUNGEN), key=lambda x: -x[1][5]):
             p = store.person(_uid(reihe[i % len(reihe)][0]))
             at = jetzt() - alter * TAG - (2 + i % 9) * 3600
             t = store.meldung_anlegen(p, titel, text, ort, dring, list(kontakt), quelle='web', at=at)
@@ -134,6 +135,8 @@ def laden() -> bool:
                     nr = f'HV-{48400 + i * 7}'
                     db.x('UPDATE tickets SET hv_nr=?, last_hv_action=? WHERE id=?', (nr, antwort, t['id']))
                     store.eintrag(t['id'], 'Hausverwaltung', 'hv', f'{HV_ANTWORTEN[i % 5]}\nVorgangsnummer der HV: {nr}', None, antwort)
+            if i % 8 == 3 and stand != 'e':  # einige Mängel fallen unter die Gewährleistung des Generalunternehmers
+                db.x('UPDATE tickets SET warranty=1 WHERE id=?', (t['id'],))
             if stand == 'e':
                 zu = jetzt() - (5 + i % 20) * 3600 if alter <= 21 else jetzt() - (jetzt() - at) / 4
                 db.x("UPDATE tickets SET status='erledigt', next_check=NULL, closed_by=?, closed_at=?, closed_note=? WHERE id=?", (p['id'], zu, ABSCHLUSS[i % 4], t['id']))

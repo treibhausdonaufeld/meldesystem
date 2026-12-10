@@ -16,7 +16,7 @@ import httpx
 from . import store, texts
 from .config import settings
 from .db import get_db
-from .domain import TICKET_RE, jetzt
+from .domain import jetzt
 
 log = logging.getLogger("meldesystem.matrix")
 BILD_NACHLAUF = 5 * 60  # Sekunden
@@ -146,7 +146,7 @@ class Matrix:
 
         tid = (wurzel and self._ticket_zu_ereignis(wurzel)) or (antwort_auf and self._ticket_zu_ereignis(antwort_auf))
         if not tid and text:
-            bekannte = [t for t in TICKET_RE.findall(text) if store.meldung(t)]
+            bekannte = store.ids_im_text(text)
             tid = bekannte[0] if bekannte else None
         if not tid and anh and not text:
             letzte = (store.kv_get("matrix_letzte") or {}).get(ev["sender"])

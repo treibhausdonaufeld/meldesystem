@@ -5,7 +5,7 @@ from nicegui import ui
 from .. import store
 from ..config import settings
 from ..domain import DRINGLICHKEIT, KONTAKT, datum, kb
-from .layout import alter_text, dringlichkeit_chip, leer, live, seite, stand_chip
+from .layout import alter_text, dringlichkeit_chip, gw_chip, leer, live, seite, stand_chip
 
 
 def ticket_karte(t: dict, hm: bool = False, auswahl: dict | None = None) -> None:
@@ -29,6 +29,8 @@ def ticket_karte(t: dict, hm: bool = False, auswahl: dict | None = None) -> None
                 stand_chip(t['status'])
                 if t['status'] != 'erledigt':
                     dringlichkeit_chip(t['urgency'])
+                if t.get('warranty'):
+                    gw_chip()
 
 
 def nachfrage_karte(t: dict, p: dict) -> None:
@@ -58,7 +60,8 @@ def meine_meldungen(request: Request):
             fertig = [t for t in ts if t['status'] == 'erledigt']
             ui.label('Meine Meldungen').classes('text-h5 titel')
             if p.get('top'):
-                ui.label(f'Meldungen von Dir und aus Top {p["top"]}.').classes('text-muted text-sm')
+                ui.label(f'Meldungen von Dir und aus Top {p["top"]}'
+                         f'{", und wo Du als zusätzliche Kontaktperson angegeben bist" if any(store.ist_zusatz(t, p["id"]) for t in ts) else ""}.').classes('text-muted text-sm')
             if not ts:
                 leer('Du hast noch nichts gemeldet.')
                 ui.button('Etwas melden', icon='add', on_click=lambda: ui.navigate.to('/neu')).props('unelevated color=primary no-caps')
@@ -70,6 +73,15 @@ def meine_meldungen(request: Request):
                         ticket_karte(t)
         inhalt()
         live(inhalt.refresh)
+
+
+def zusatz_auswahl(melder_id: str, wert: list[str]) -> ui.select:
+    """Zusätzliche Kontaktpersonen aus der Kontaktliste: werden informiert, bekommen alle Nachrichten mit, sehen die Meldung."""
+    leute = {x['id']: x['name'] + (f' · Top {x["top"]}' if x['top'] else '') for x in store.mitglieder() if x['id'] != melder_id}
+    ui.label('Zusätzliche Kontaktperson informieren').classes('text-weight-bold')
+    ui.label('Optional; bekommt alle Nachrichten zur Meldung und sieht sie unter „Meine Meldungen“. Mehrere möglich.').classes('text-xs text-muted')
+    return ui.select(leute, value=[x for x in wert if x in leute], multiple=True, with_input=True, label='Person aus der Kontaktliste wählen …'
+                     ).props('outlined dense use-chips').classes('w-full')
 
 
 def ort_auswahl() -> dict[str, str]:
@@ -102,6 +114,7 @@ def neue_meldung(request: Request):
             dring = ui.radio({n: f'{d["lang"]} ({d["bsp"]})' for n, d in DRINGLICHKEIT.items()}, value=2).props('dense')
             ui.label('Wie sollen wir Dich erreichen?').classes('text-weight-bold')
             kontakt = ui.select(KONTAKT, value=['matrix', 'email'] if p.get('matrix') else ['email'], multiple=True).props('outlined dense use-chips')
+            zusatz = zusatz_auswahl(p['id'], [])
             liste = ui.row().classes('gap-1')
 
             async def hochgeladen(e):
@@ -118,7 +131,7 @@ def neue_meldung(request: Request):
                     return
                 try:
                     t = store.meldung_anlegen(p, titel.value, text.value, ort.value or 'Sonstiges', dring.value, kontakt.value, dateien,
-                                              top=top.value if store.ist_top_ort(ort.value or '') else '')
+                                              top=top.value if store.ist_top_ort(ort.value or '') else '', zusatz=zusatz.value or [])
                 except ValueError as fehler:
                     ui.notify(str(fehler), type='negative')
                     return

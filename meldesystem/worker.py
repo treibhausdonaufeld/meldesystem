@@ -25,6 +25,8 @@ def _wege(dok: dict, p: dict | None) -> list[str]:
     """Kontaktweg: bei der meldenden Person wie in der Meldung gewählt, sonst Matrix vor Email."""
     if dok['kind'] == 'email':
         return ['email']
+    if dok['kind'] == 'push':
+        return ['matrix']
     if p:
         for tid in dok['tickets']:
             t = store.meldung(tid)
@@ -61,7 +63,9 @@ def versende(dok: dict) -> tuple[str, str]:
 def warteschlange_abarbeiten() -> int:
     db = get_db()
     n = 0
-    for r in db.q("SELECT * FROM outbox WHERE status IN ('offen','fehler') AND tries < ? ORDER BY id LIMIT 50", (MAX_VERSUCHE,)):
+    # not_before: Push bei „dringend“ in der Nachtruhe erst an deren Ende
+    for r in db.q("SELECT * FROM outbox WHERE status IN ('offen','fehler') AND tries < ? AND (not_before IS NULL OR not_before <= ?) ORDER BY id LIMIT 50",
+                  (MAX_VERSUCHE, jetzt())):
         dok = store.dokument(r['document_id'])
         try:
             status, info = versende(dok) if dok else ('fehler', 'Dokument fehlt')
