@@ -5,11 +5,12 @@ Jede Änderung erhöht die Versionsnummer, damit offene Seiten sich aktualisiere
 import re
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Iterable
 
 from . import texts
 from .config import settings
-from .db import dateien_ordner, get_db
+from .db import dateien_ordner, datei_unterordner, get_db
 from .domain import (DRINGLICHKEIT, ERFOLG_TAGE, GW_ERINNERN_AB, HVNR_RE, STATUS, TAG, TICKET_RE, gewerk_vorschlag, jetzt,
                      reihe, ticket_nr, vorname)
 
@@ -502,9 +503,23 @@ def push_dringend(t: dict) -> None:
 # ---------- Dateien ----------
 def datei_speichern(inhalt: bytes, name: str, mime: str) -> str:
     fid = uuid.uuid4().hex
-    (dateien_ordner() / fid).write_bytes(inhalt)
-    get_db().x('INSERT INTO files(id,name,mime,size,created) VALUES(?,?,?,?,?)', (fid, name, mime, len(inhalt), jetzt()))
+    created = jetzt()
+    ordner = dateien_ordner() / datei_unterordner(created)
+    ordner.mkdir(parents=True, exist_ok=True)
+    (ordner / fid).write_bytes(inhalt)
+    get_db().x('INSERT INTO files(id,name,mime,size,created) VALUES(?,?,?,?,?)', (fid, name, mime, len(inhalt), created))
     return fid
+
+
+def datei_pfad(fid: str) -> Path | None:
+    """Pfad der gespeicherten Datei: files/JJJJ/MM/TT/<id>, ältere Dateien notfalls noch direkt in files/."""
+    f = datei(fid) if fid and fid.isalnum() else None
+    if not f:
+        return None
+    for pfad in (dateien_ordner() / datei_unterordner(f['created']) / fid, dateien_ordner() / fid):
+        if pfad.is_file():
+            return pfad
+    return None
 
 
 def anhang_speichern(tid: str | None, inhalt: bytes, name: str, mime: str, von: str) -> dict:

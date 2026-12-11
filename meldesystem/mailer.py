@@ -20,7 +20,7 @@ from email.utils import formataddr, getaddresses, make_msgid, parseaddr
 
 from . import store, texts
 from .config import settings
-from .db import dateien_ordner, get_db
+from .db import get_db
 from .domain import TICKET_RE, jetzt, vorname
 
 log = logging.getLogger("meldesystem.mail")
@@ -73,8 +73,8 @@ def baue_email(dok: dict, ticket_ids: list[str], an: list[str]) -> EmailMessage:
         msg["X-Meldesystem-Tickets"] = ", ".join(ticket_ids)
     msg.set_content(dok.get("body") or "")
     for a in dok.get("anhaenge") or []:
-        pfad = dateien_ordner() / a["file_id"]
-        if not pfad.exists():
+        pfad = store.datei_pfad(a["file_id"])
+        if not pfad:
             continue
         haupt, _, unter = (a.get("mime") or "application/octet-stream").partition("/")
         msg.add_attachment(pfad.read_bytes(), maintype=haupt, subtype=unter or "octet-stream", filename=a.get("name") or "datei")

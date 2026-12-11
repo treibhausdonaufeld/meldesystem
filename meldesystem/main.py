@@ -12,7 +12,7 @@ from nicegui import app
 
 from . import auth, beispiele, mailer, matrix, org, store, worker
 from .config import settings
-from .db import dateien_ordner, get_db
+from .db import get_db
 from .migrations import stand
 from .ui import hm, meldung, mieter, theme  # noqa: F401  (registriert die Seiten)
 
@@ -83,8 +83,8 @@ def datei(aid: str, request: Request):
     t = store.meldung(a['ticket_id']) if a['ticket_id'] else None
     if not (store.ist_hm(p) or (t and store.sichtbar(t, p))):
         raise HTTPException(404)
-    pfad = dateien_ordner() / a['file_id']
-    if not a['file_id'].isalnum() or not pfad.exists():
+    pfad = store.datei_pfad(a['file_id'])
+    if not pfad:
         raise HTTPException(404)
     return FileResponse(pfad, media_type=a['mime'], filename=a['name'], content_disposition_type='inline',
                         # hochgeladene Dateien (z. B. SVG) dürfen nie Skripte auf unserer Seite ausführen

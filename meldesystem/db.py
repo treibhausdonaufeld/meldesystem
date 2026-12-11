@@ -1,6 +1,7 @@
 """SQLite-Zugriff. Der Aufbau der Tabellen steht in den Migrationen (meldesystem/migrations/)."""
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -68,6 +69,11 @@ _db: Database | None = None
 
 def dateien_ordner() -> Path:
     return settings.data_dir / 'files'
+
+
+def datei_unterordner(created: float) -> str:
+    """Relativer Ordner einer Datei nach ihrem Anlagedatum (UTC), z. B. 2026/12/11 – damit nicht alles in einem Ordner liegt."""
+    return time.strftime('%Y/%m/%d', time.gmtime(created))
 
 
 def db_pfad() -> Path:

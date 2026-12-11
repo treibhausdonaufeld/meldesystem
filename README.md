@@ -14,7 +14,7 @@ Fotos und Dateien auf der Platte.
 
 ```
 Browser ── NiceGUI (Seiten, Websocket) ──┬── SQLite /data/meldesystem.sqlite3 (+ Migrationen, Sicherungen in /data/backups)
-                                         ├── Dateien /data/files
+                                         ├── Dateien /data/files/JJJJ/MM/TT/<id>
 authentik (OIDC) ── Anmeldung            ├── log.treibhausdonaufeld.at: Mitglieder mit Top, Gruppen, Rollen (stündlich)
 Matrix-Raum #hausmeisterei ── Bot        ├── Matrix-Bot: Raum lesen, Thread-Antworten, Direktnachrichten
 Postfach der Hausmeisterei               └── IMAP rein, SMTP raus, Versand-Warteschlange, Nachfragen, Erinnerungen
