@@ -15,12 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v10
         with:
-          python-version: "3.12"
-      - run: pip install -r requirements-dev.txt
-      - run: ruff check meldesystem tests main.py
-      - run: python -m pytest -q
+          version: "0.13.7"
+          python-version: "3.15"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check meldesystem tests main.py
+      - run: uv run --no-sync pytest -q
 
   image:
     needs: test
@@ -48,3 +50,43 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  # Renovate-PRs sind Entwürfe, bis Tests und Image-Build grün sind. Schlägt ein
+  # späterer Lauf fehl, wird der PR wieder zum Entwurf; so ist er nie vorzeitig mergebar.
+  renovate-ready:
+    name: Renovate-PR bereitstellen
+    needs: [test, image]
+    if: >-
+      success() && github.event_name == 'pull_request' &&
+      startsWith(github.head_ref, 'renovate/') &&
+      github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Pull Request als bereit markieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr ready "$PR" --repo "${{ github.repository }}"
+
+  renovate-draft:
+    name: Renovate-PR als Entwurf markieren
+    needs: [test, image]
+    if: >-
+      failure() && github.event_name == 'pull_request' &&
+      startsWith(github.head_ref, 'renovate/') &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Pull Request als Entwurf markieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_ID: ${{ github.event.pull_request.node_id }}
+        run: |
+          # shellcheck disable=SC2016
+          gh api graphql \
+            -f query='mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }' \
+            -f id="$PR_ID"

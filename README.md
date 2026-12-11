@@ -34,6 +34,8 @@ Postfach der Hausmeisterei               └── IMAP rein, SMTP raus, Versand
 | `meldesystem/db.py`, `migrations/` | SQLite-Zugriff und Migrationen |
 | `meldesystem/sentry.py` | Fehlerberichte an Sentry (nur mit `SENTRY_DSN`) |
 | `meldesystem/config.py` | Einstellungen aus Umgebungsvariablen (siehe `.env.example`) |
+| `pyproject.toml`, `uv.lock` | Abhängigkeiten und Werkzeuge (Python 3.15, verwaltet mit [uv](https://docs.astral.sh/uv/)) |
+| `renovate.json`, `.github/workflows/renovate.yml` | automatische Abhängigkeits-Updates per Renovate |
 
 ## Starten
 
@@ -49,10 +51,16 @@ Lokal ohne Docker und ohne Anmeldung (Probebetrieb, Person links wählbar). Die 
 Platzhalter-Person der Hausmeisterei; erfundene Beispiele gibt es mit `SEED_EXAMPLES=true`:
 
 ```bash
-pip install -r requirements-dev.txt
-python -m meldesystem          # http://localhost:8080
-python -m pytest               # Tests
+uv sync                        # Python 3.15 und alle Abhängigkeiten (inkl. Entwicklungs-Werkzeuge)
+uv sync -U                     # alle Pakete auf die neueste erlaubte Version aktualisieren
+uv run python -m meldesystem   # http://localhost:8080
+uv run pytest                  # Tests
+uv run ruff check meldesystem tests main.py
 ```
+
+Abhängigkeiten werden in `pyproject.toml` gepflegt (`uv add …`, `uv add --dev …`); `uv.lock` gehört ins Repository.
+Nach Änderungen an den Abhängigkeiten `uv sync` ausführen, zum Aktualisieren aller Pakete `uv sync -U`; danach die
+aktualisierte `uv.lock` committen. Docker und CI installieren weiterhin reproduzierbar mit `--locked` aus dieser Datei.
 
 ## Updates und Migrationen
 
@@ -78,6 +86,19 @@ abgefangene Fehler in den Hintergrund-Threads nicht verloren gehen. Ohne `SENTRY
 Optional: `SENTRY_ENVIRONMENT` (Standard `production`), `SENTRY_RELEASE` (z. B. Git-Commit) und
 `SENTRY_TRACES_SAMPLE_RATE` für Performance-Tracing (`0` = aus, `1` = alle Anfragen). Standardmäßig werden keine
 Benutzerdaten, HTTP-Anfrageinhalte oder lokalen Variablen an Sentry gesendet.
+
+## Automatische Abhängigkeits-Updates (Renovate)
+
+Renovate läuft täglich über `.github/workflows/renovate.yml` und pflegt `uv.lock` (Lockfile-Pflege mit
+`uv lock --upgrade`) sowie GitHub Actions und Docker-Images. Sobald eine neue Paketversion verfügbar ist, entsteht ein
+Pull Request. Gibt es noch keinen, wird er beim nächsten Lauf angelegt.
+
+Renovate-PRs sind zunächst **Entwürfe**. Der Workflow `Tests und Docker-Image` prüft Tests und Image-Build; erst wenn
+beides grün ist, wird der PR automatisch als bereit markiert. Schlägt ein späterer Lauf fehl, wird er wieder zum
+Entwurf. Automatisches Mergen ist ausgeschaltet.
+
+Voraussetzung ist das Repository-Secret `RENOVATE_TOKEN`: ein klassischer Personal Access Token mit den Scopes
+`repo` und `workflow`. Der Workflow lässt sich zusätzlich manuell über „Actions → Renovate → Run workflow“ starten.
 
 ## Aussehen
 

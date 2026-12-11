@@ -1,0 +1,29 @@
+name: Renovate
+
+on:
+  schedule:
+    # Täglich prüfen; die Uhrzeit ist UTC.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    name: Abhängigkeiten prüfen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Secret RENOVATE_TOKEN: klassischer PAT mit den Scopes repo und workflow.
+      - uses: renovatebot/github-action@v48.0.2
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN }}
+        env:
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_ONBOARDING: "false"
+          LOG_LEVEL: info

@@ -1,16 +1,23 @@
 # Meldesystem Treibhaus Donaufeld: NiceGUI-Oberfläche, SQLite und Hintergrundaufgaben in einem Image
-FROM python:3.12-slim
+FROM python:3.15-slim
+
+# uv für Installation und Start aus dem offiziellen Image übernehmen
+COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
     DATA_DIR=/data \
     NICEGUI_STORAGE_PATH=/data/.nicegui \
     PORT=8080 \
-    TZ=Europe/Vienna
+    TZ=Europe/Vienna \
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+COPY pyproject.toml uv.lock .python-version README.md ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project --no-dev \
  && useradd --system --uid 10001 --home /data meldesystem \
  && mkdir -p /data && chown meldesystem /data
 

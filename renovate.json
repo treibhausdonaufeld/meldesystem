@@ -1,0 +1,28 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "Europe/Vienna",
+  "schedule": ["at any time"],
+  "branchPrefix": "renovate/",
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "prCreation": "immediate",
+  "draftPR": true,
+  "prConcurrentLimit": 0,
+  "prHourlyLimit": 0,
+  "recreateWhen": "always",
+  "automerge": false,
+  "platformAutomerge": false,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["at any time"]
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["major", "minor", "patch", "pin", "digest", "rollback"],
+      "groupName": "Python-Abhängigkeiten"
+    }
+  ]
+}
