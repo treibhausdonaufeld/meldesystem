@@ -10,11 +10,16 @@ def _p(pid):
 
 def test_ticketnummer_und_dateien(umgebung):
     t = store.meldung_anlegen(_p('mira'), 'Heizung kalt', 'Heizkörper kalt', 'Wohnung', 1, ['email'], [(b'hallo', 'x.png', 'image/png'), (b'<svg/>', 'y.svg', 'image/svg+xml')])
-    from datetime import datetime
+    from datetime import datetime, timezone
     assert re.fullmatch(r'\d{4}-\d{2}-001', t['id']) and t['id'].startswith(datetime.now().strftime('%Y-%m-'))
     assert t['trade'] == 'Heizung & Lüftung' and t['contact'] == 'email'
     assert sorted(a['size'] for a in store.anhaenge(t['id'])) == [5, 6]
-    assert all((umgebung.path and store.dateien_ordner() / a['file_id']).exists() for a in store.anhaenge(t['id']))
+    # Dateien liegen in Unterordnern nach Anlagedatum: files/JJJJ/MM/TT/<id>
+    heute = datetime.now(timezone.utc).strftime('%Y/%m/%d')
+    for a in store.anhaenge(t['id']):
+        pfad = store.datei_pfad(a['file_id'])
+        assert pfad == store.dateien_ordner() / heute / a['file_id'] and pfad.is_file()
+    assert not [x for x in store.dateien_ordner().iterdir() if x.is_file()]
     t2 = store.meldung_anlegen(_p('mira'), 'Noch was', ort='Balkon')
     assert t2['id'].endswith('-002')
     # Jahr-Monat-Nummer: Monat der Meldung, die Nummer zählt das ganze Jahr durch
@@ -90,3 +95,19 @@ def test_massnahme_gespraech_und_csv(umgebung):
     x = store.meldung(t['id'])
     assert x['status'] == 'gemeldet' and x['hv_nr'] == 'HV-77'
     assert 'Lampe' in store.csv_export([x])
+
+
+def test_alte_dateien_ohne_unterordner(umgebung):
+    """Dateien aus der Zeit vor den Datumsordnern werden weiter gefunden; die Migration verschiebt sie."""
+    from meldesystem.migrations import m0007_dateien_nach_datum
+
+    umgebung.x("INSERT INTO files(id,name,mime,size,created) VALUES('abc123','alt.jpg','image/jpeg',3,?)", (1735732800.0,))  # 2025-01-01 12:00 UTC
+    alt = store.dateien_ordner() / 'abc123'
+    alt.write_bytes(b'alt')
+    assert store.datei_pfad('abc123') == alt
+    assert store.datei_pfad('../t') is None and store.datei_pfad('gibtsnicht') is None
+    m0007_dateien_nach_datum.up(umgebung.conn)
+    assert not alt.exists()
+    assert store.datei_pfad('abc123') == store.dateien_ordner() / '2025/01/01/abc123'
+    m0007_dateien_nach_datum.up(umgebung.conn)  # nochmal: nichts zu tun
+    assert store.datei_pfad('abc123').read_bytes() == b'alt'
