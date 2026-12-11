@@ -36,7 +36,7 @@ def ticket_karte(t: dict, hm: bool = False, auswahl: dict | None = None, anhaeng
             ui.label(f'{ort_text(t)} · {store.melder(t)["name"]}').classes('ticket-ort')
             ui.label(t['title']).classes('ticket-titel')
             ui.label(' · '.join(x for x in [t['id'], datum(t['created']), f'📎 {n_anh}' if n_anh else '', f'HV {t["hv_nr"]}' if hm and t['hv_nr'] else '',
-                                            '🛡️ GU' if t.get('warranty') else ''] if x)).classes('ticket-meta')
+                                            '🛡️ GU' if hm and t.get('warranty') else ''] if x)).classes('ticket-meta')
         with ui.element('div').classes('ticket-pills'):
             if not fertig:
                 dringlichkeit_chip(t['urgency'])
