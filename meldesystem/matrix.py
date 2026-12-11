@@ -22,6 +22,19 @@ log = logging.getLogger("meldesystem.matrix")
 BILD_NACHLAUF = 5 * 60  # Sekunden
 
 
+def _fehlertext(antwort: httpx.Response) -> str:
+    """Fehlertext einer Matrix-Antwort für Logs, ohne Zugangsdaten."""
+    try:
+        daten = antwort.json()
+    except ValueError:
+        return (antwort.text or "").strip()[:300] or "ohne Fehlertext"
+    if isinstance(daten, dict):
+        teile = [str(daten[k]) for k in ("errcode", "error") if daten.get(k)]
+        if teile:
+            return " – ".join(teile)
+    return (antwort.text or "").strip()[:300] or "ohne Fehlertext"
+
+
 class Matrix:
     def __init__(self, client: httpx.Client | None = None) -> None:
         self.http = client or httpx.Client(base_url=settings.matrix_homeserver, timeout=60,
@@ -45,14 +58,37 @@ class Matrix:
         r.raise_for_status()
         return r.json()
 
+    def _ist_mitglied(self, raum: str) -> bool:
+        try:
+            beigetreten = self._get("/_matrix/client/v3/joined_rooms").get("joined_rooms", [])
+        except httpx.HTTPError as e:
+            log.warning("Matrix: Beitrittsstatus nicht abrufbar: %s", e)
+            return False
+        return raum in beigetreten
+
     def start(self) -> None:
         self.ich = self._get("/_matrix/client/v3/account/whoami")["user_id"]
-        raum = settings.matrix_room
+        alias = settings.matrix_room
+        raum = alias
         if raum.startswith("#"):
-            raum = self._get(f"/_matrix/client/v3/directory/room/{quote(raum)}")["room_id"]
-        self._post(f"/_matrix/client/v3/join/{quote(raum)}", {})
+            try:
+                raum = self._get(f"/_matrix/client/v3/directory/room/{quote(raum)}")["room_id"]
+            except httpx.HTTPStatusError as e:
+                log.error("Matrix: Raum-Alias %s konnte nicht aufgelöst werden: HTTP %s (%s)",
+                          alias, e.response.status_code, _fehlertext(e.response))
+                raise
         self.raum = raum
-        log.info("Matrix: %s liest %s (%s)", self.ich, settings.matrix_room, raum)
+        if self._ist_mitglied(raum):
+            log.info("Matrix: %s liest %s (%s), ist bereits Mitglied", self.ich, alias, raum)
+            return
+        try:
+            self._post(f"/_matrix/client/v3/join/{quote(raum)}", {})
+        except httpx.HTTPStatusError as e:
+            hinweis = " – das Bot-Konto muss in den Raum eingeladen werden" if e.response.status_code == 403 else ""
+            log.error("Matrix: %s kann dem Raum %s (Raum-ID %s) nicht beitreten: HTTP %s (%s)%s",
+                      self.ich, alias, raum, e.response.status_code, _fehlertext(e.response), hinweis)
+            raise
+        log.info("Matrix: %s liest %s (%s), ist beigetreten", self.ich, alias, raum)
 
     def senden(self, raum: str, text: str, bezug: dict | None = None) -> str:
         inhalt: dict = {"msgtype": "m.text", "body": text}
@@ -205,11 +241,14 @@ def bot() -> Matrix | None:
 def starte(stop) -> None:
     global _bot
     while not stop.is_set():
+        bot = None
         try:
-            _bot = Matrix()
-            _bot.start()
-            _bot.sync_schleife(stop)
+            bot = Matrix()
+            _bot = bot
+            bot.start()
+            bot.sync_schleife(stop)
         except Exception:
-            log.exception("Matrix-Bot gestoppt, neuer Versuch in 60 s")
+            log.exception("Matrix-Bot gestoppt (Raum %s / Raum-ID %s), neuer Versuch in 60 s",
+                          settings.matrix_room, getattr(bot, 'raum', '') or 'noch nicht aufgelöst')
             stop.wait(60)
 

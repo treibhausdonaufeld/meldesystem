@@ -1,5 +1,9 @@
 """Emails (Zuordnung von HV-Antworten, neue Meldungen), Versand, Matrix und Organisationsdaten."""
+import logging
 from email.message import EmailMessage
+
+import httpx
+import pytest
 
 from meldesystem import config, mailer, store, worker
 
@@ -124,6 +128,61 @@ def test_matrix(umgebung):
     erg4 = bot.ereignis({'type': 'm.room.message', 'event_id': '$4', 'sender': '@neu:treibhaus.example', 'content': {'msgtype': 'm.text', 'body': 'Licht im Stiegenhaus'}})
     assert store.meldung(erg4['ticket'])['reporter_id'] == 'mx:@neu:treibhaus.example'
     assert bot.ereignis({'type': 'm.room.message', 'event_id': '$4', 'sender': '@neu:treibhaus.example', 'content': {'msgtype': 'm.text', 'body': 'x'}}) is None
+
+
+def test_matrix_start_loggt_raum_bei_fehlendem_beitritt(monkeypatch, caplog):
+    from meldesystem import matrix
+
+    monkeypatch.setattr(config.settings, 'matrix_room', '#ug-hausmeisterei:treibhaus.example')
+    raum_id = '!fjN6olQhn1W9hrUu2sTL9Tx2fWcMpqihWeEu23Uc5Uo'
+
+    def antwort(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith('/account/whoami'):
+            return httpx.Response(200, json={'user_id': '@bot:treibhaus.example'})
+        if request.url.path.endswith('/joined_rooms'):
+            return httpx.Response(200, json={'joined_rooms': []})
+        if '/directory/room/' in request.url.path:
+            return httpx.Response(200, json={'room_id': raum_id})
+        if '/join/' in request.url.path:
+            return httpx.Response(403, json={'errcode': 'M_FORBIDDEN', 'error': 'You are not invited to this room.'})
+        raise AssertionError(f'unerwartete Anfrage: {request.url}')
+
+    with httpx.Client(transport=httpx.MockTransport(antwort), base_url='https://matrix.example') as client:
+        bot = matrix.Matrix(client=client)
+        with caplog.at_level(logging.ERROR, logger='meldesystem.matrix'), pytest.raises(httpx.HTTPStatusError):
+            bot.start()
+
+    assert bot.raum == raum_id
+    assert '#ug-hausmeisterei:treibhaus.example' in caplog.text
+    assert raum_id in caplog.text
+    assert 'M_FORBIDDEN' in caplog.text
+    assert 'eingeladen' in caplog.text
+
+
+def test_matrix_start_tritt_bereits_beigetretenem_raum_nicht_erneut_bei(monkeypatch, caplog):
+    from meldesystem import matrix
+
+    monkeypatch.setattr(config.settings, 'matrix_room', '#ug-hausmeisterei:treibhaus.example')
+    raum_id = '!fjN6olQhn1W9hrUu2sTL9Tx2fWcMpqihWeEu23Uc5Uo'
+
+    def antwort(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith('/account/whoami'):
+            return httpx.Response(200, json={'user_id': '@bot:treibhaus.example'})
+        if request.url.path.endswith('/joined_rooms'):
+            return httpx.Response(200, json={'joined_rooms': [raum_id]})
+        if '/directory/room/' in request.url.path:
+            return httpx.Response(200, json={'room_id': raum_id})
+        if '/join/' in request.url.path:
+            raise AssertionError('Der Bot darf einem Raum, in dem er bereits Mitglied ist, nicht erneut beitreten')
+        raise AssertionError(f'unerwartete Anfrage: {request.url}')
+
+    with httpx.Client(transport=httpx.MockTransport(antwort), base_url='https://matrix.example') as client:
+        bot = matrix.Matrix(client=client)
+        with caplog.at_level(logging.INFO, logger='meldesystem.matrix'):
+            bot.start()
+
+    assert bot.raum == raum_id
+    assert 'ist bereits Mitglied' in caplog.text
 
 
 def test_organisation_mit_top_und_raeumen(umgebung, monkeypatch):
