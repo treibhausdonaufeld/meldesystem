@@ -205,7 +205,41 @@ a.ticket-titel {{ color: var(--ink); text-decoration: none; }} a.ticket-titel:ho
   font-weight: 900; letter-spacing: 1px; transform: rotate(-8deg); box-shadow: 0 2px 6px rgba(0,0,0,.2); }}
 @media (max-width: 640px) {{ .kacheln {{ grid-template-columns: 1fr 1fr; gap: 8px; }} .kachel {{ padding: 10px 12px; }} .kachel-zahl {{ font-size: 22px; }}
   .erfolg-banner .nr {{ font-size: 16px; }} h1.seitentitel {{ font-size: 24px; }} }}
-@media (max-width: 640px) {{ .ticket {{ flex-wrap: wrap; }} .ticket-pills {{ max-width: 100%; justify-content: flex-start; }} .ticket-icon {{ width: 44px; height: 44px; font-size: 22px; }} }}
+/* Handy: weniger verschachtelte Abstände, kompakte Karten, Pillenleisten wischbar statt mehrzeilig */
+@media (max-width: 640px) {{
+  .nicegui-content {{ padding: 0 4px 4px; }}
+  .rahmen {{ border-radius: 12px; min-height: calc(100vh - 56px); }}
+  .inhalt {{ padding: 16px 10px 40px; }}
+  .sub {{ font-size: 15px; margin-bottom: 14px; }}
+  .kacheln {{ grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }}
+  .kachel {{ padding: 8px 12px; border-radius: 12px; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; }}
+  .kachel-icon {{ font-size: 18px; }} .kachel-zahl {{ font-size: 22px; }}
+  .kachel-text {{ grid-column: 1 / -1; font-size: 13.5px; line-height: 1.2; }}
+  .kachel.on::after {{ height: 14px; }}
+  .mappe {{ padding: 2px 8px 10px; border-radius: 14px; }}
+  .mappe-kopf {{ gap: 6px; padding: 8px 2px 10px; }}
+  .mappe-titel {{ font-size: 17px; }}
+  .mappe-kopf .q-btn {{ font-size: 13px; }}
+  .pillbar {{ flex-wrap: nowrap; overflow-x: auto; width: 100%; padding: 6px 8px; border-radius: 12px; margin-bottom: 8px; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; }}
+  .pillbar::-webkit-scrollbar {{ display: none; }}
+  .pillbar > * {{ flex: none; white-space: nowrap; }}
+  .pillbar .chip {{ font-size: 14px; padding: 4px 11px; }}
+  .tickets {{ gap: 10px; }}
+  .ticket {{ flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; padding: 10px 12px; min-height: 0; border-left-width: 5px; border-radius: 14px; }}
+  .ticket .q-checkbox {{ margin: 2px -4px 0 -6px; }}
+  .ticket-icon {{ width: 38px; height: 38px; font-size: 20px; border-radius: 11px; }}
+  .ticket-ort {{ font-size: 16px; }}
+  .ticket-titel {{ font-size: 15.5px; line-height: 1.3; }}
+  .ticket-meta {{ font-size: 12.5px; }}
+  .ticket-pills {{ flex: 1 1 100%; max-width: 100%; justify-content: flex-start; gap: 6px; }}
+  .ticket-pills .pill {{ font-size: 12.5px; padding: 2px 9px; }}
+  .neu-marke {{ top: -8px; left: auto; right: -4px; font-size: 11.5px; padding: 2px 8px; transform: rotate(6deg); }}
+  .erfolg-banner {{ padding: 8px 10px 8px 12px; gap: 10px; border-radius: 12px; }}
+  .erfolg-banner .text-subtitle1 {{ font-size: 15px; line-height: 1.25; }}
+  .erfolg-banner .text-sm {{ font-size: 13px; }}
+  .gruppe > summary {{ font-size: 16px; }}
+}}
 .aktionsleiste {{ position: sticky; bottom: 12px; z-index: 20; background: var(--primary); color: var(--on-primary); border-radius: 16px; padding: 8px 12px;
   box-shadow: var(--shadow-up); width: 100%; }}
 .erfolg-banner {{ background: var(--erfolg-bg); color: #fff; border-radius: 16px; padding: 12px 16px; display: flex; gap: 14px; align-items: center;
