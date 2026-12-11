@@ -147,12 +147,55 @@ Die rechte Spalte besteht aus einzelnen Kacheln; alles speichert sofort, einen S
 - Wird die Meldung wieder geöffnet oder stellt die Hausmeisterei den Stand zurück, verschwinden Marke und Banner. Schließt die Hausmeisterei selbst ab, gibt es kein Banner.
 - In den Beispieldaten sind zwei Meldungen frisch abgeschlossen, damit man die Banner sieht (nach „Beispieldaten zurücksetzen“).
 
+## Server statt Nextcloud-App (03.12.2026)
+
+- Statt einer Nextcloud-App gibt es einen eigenen Server (`backend/`, Python/FastAPI, SQLite, Fotos auf der Platte) als Docker-Image. Die Oberfläche bleibt die des Prototyps; `daten.js` spricht mit dem Server, wenn `/config.js` ihn ankündigt.
+- **Anmeldung** über authentik (`auth.treibhausdonaufeld.at`, OpenID Connect), abschaltbar mit `AUTH_ENABLED=false` (Probebetrieb mit Personenwechsel).
+- **Personen und Gruppen** kommen aus der externen API von `log.treibhausdonaufeld.at` (Mitglieder, Gruppen, Rollen). Hausmeisterei = Gruppe(n) aus `HAUSMEISTEREI_GROUPS`; Raumteams aus Gruppen (coordination = Ansprechperson, delegate = Vertretung).
+- **Eingang** von Meldungen: Matrix-Raum `#hausmeisterei:treibhausdonaufeld.at` (Bot legt an und antwortet im Thread mit der Ticketnummer) und Email an das Postfach der Hausmeisterei.
+- **Hausverwaltung** nur per Email. Ticketnummer im Betreff, ein Email-Faden je Meldung; Antworten werden automatisch zugeordnet, sonst im Posteingang von Hand.
+- Nachfragen an MieterInnen und die Info über geänderte Dringlichkeit verschickt jetzt der Server, nicht mehr der Browser.
+- Hochgeladene Dateien werden vom Server ausgeliefert, nie als Webseite ausgeführt (eigene Sicherheitsregeln für SVG und Co.).
+
+## Neu mit NiceGUI (09.12.2026)
+
+- Die ganze App ist neu in Python mit **NiceGUI** geschrieben (Oberfläche und Server in einem Prozess); der Browser-Prototyp (`prototyp/`) ist entfallen, seine Abläufe und Texte sind übernommen.
+- **SQLite** bleibt, jetzt mit eigenen Tabellen (Personen, Gruppen, Mitgliedschaften, Räume, Meldungen, Verlauf, Emails, Anhänge …) und **Migrationen** (`meldesystem/migrations/`): beim Start automatisch, vorher Sicherung nach `/data/backups`, Rollback bei Fehlern.
+- **Organisations-API (neue Spezifikation):** Mitglieder bringen jetzt ihre **Top-Nummer** mit (`top`). Damit sehen Mitwohnende die Meldungen ihrer Wohnung.
+- **Räume und Zuständigkeit (10.12.2026: mit `GET /api/v1/rooms`):** Gemeinschaftsräume mit Stockwerk und den Gruppen, die den Raum auf ihrer Seite nennen (alle zuständig, die erste maßgeblich für die Ansprechperson); Tops mit Bewohner*innen, die damit ihre Top-Nummer bekommen. Von Hand unter „Räume & Zuständigkeit“ Gesetztes hat Vorrang, danach API, `ROOM_GROUPS`, automatisch über den Gruppennamen (Migration `m0004`). Ansprechperson = Koordination der Gruppe, sonst Delegierte, oder von Hand gesetzt (mit Vertretung). Sie wird über neue Meldungen informiert und sieht sie unter „Mein Bereich“.
+- **Aussehen** wie neu.treibhausdonaufeld.at: Farben, Schrift Kumbh Sans, Logo; hell und dunkel nach Systemeinstellung.
+
+- **Beschlüsse des Hausmeistereitreffens in NiceGUI (10.12.2026):** alle Punkte unter „Umgesetzt (10.12.2026)“ sind auch in der NiceGUI-App umgesetzt. Migration `m0003` nummeriert bestehende Meldungen auf Jahr-Monat-Nummer um (auch in Texten, Betreffzeilen und Verlauf); alte Nummern bleiben als Verweis, damit Antworten der HV weiter zugeordnet werden. Push über Matrix je Person (`kind='push'`, in der Nachtruhe mit `not_before`). Wie im Prototyp ohne Beispieldaten: die App startet leer, Beispiele nur mit `SEED_EXAMPLES=true`.
+
+## Design und Abläufe wie im Prototyp (10.12.2026)
+
+Der Prototyp (GitHub Pages, Stand aus diesem Repository) diente als Vorlage für Aussehen und Anwendungsfälle; Farben, Schrift
+und Logo bleiben die von Treibhaus Donaufeld. Abgeglichen und in der NiceGUI-App umgesetzt:
+
+- **Rahmen:** Verlauf oben, Navigation mit Umschalter „Meine Meldungen | Hausmeisterei“, Zähler (rot, wenn etwas zu tun ist), „+ Neue Meldung“, Push-Karte, Kasten „Nur im Probebetrieb“. Auf dem Handy klappt die Navigation über das Menü auf.
+- **Alle Meldungen:** Suche (über alle Meldungen) neben den Erfolgsbannern; vier Kacheln (Offen, Noch nicht gemeldet, Gemeldet und in Bearbeitung, Abgeschlossen) als Filter mit Mappe darunter; Gruppieren (Keine, Bereich, Gewerk, Dringlichkeit, Stand, Top, Ansprechperson, Zuständige Gruppe) und Sortieren (Dringendes zuerst, Neueste, Älteste, Wartet am längsten auf die HV, Nach Top, Zuletzt geändert); Excel-Tabelle (CSV) und PDF/Drucken.
+- **Karten:** Rand in der Farbe der Dringlichkeit, „NEU“-Marke, Symbol des Orts, „Ort · Name“, Nummer, Datum, 📎 Anzahl, 🛡️ GU; Stand per Klick auf die Pille änderbar.
+- **Mehrere Meldungen auf einmal:** an die HV melden, Nachricht an alle Meldenden, Stand, Dringlichkeit, Gewerk, Gewährleistung, Excel.
+- **Gewerke bündeln** (neue Seite): je Gewerk alle offenen Meldungen; „Email an die HV vorbereiten“ mit der Vorlage „bitte N Meldungen bei einem Termin erledigen“, ein Block je Meldung mit Ansprechperson und Telefon.
+- **Meldung:** Kopfkarte mit Stand; Beschreibung mit „Bearbeiten“; Angaben mit Kopier-Knöpfen (Telefon, Matrix, Email, Nummer der HV); Fotos und Dateien; Verlauf als Zeitleiste mit „+ Nächste Aktion“; „✨ Zusammenfassung erstellen“ als bearbeitbares Blatt zum Kopieren, Speichern, Drucken oder Weiterleiten (Personen aus dem Haus per Matrix/Email oder Email-Adressen, ohne Erinnerung). Rechts Bearbeitungsstand in der Farbe der Dringlichkeit, Gewerk, Nachrichten, Maßnahmen.
+- **Maßnahmen:** Schnellwahl fürs Datum (Heute 18:00, Morgen 10:00, Samstag 10:00, In 1 Woche).
+- **Email an die HV:** zusätzlich Dateien hochladen, die nicht zu einer Meldung gehören (z. B. ein Plan).
+- **Posteingang:** erkannte Ticketnummern sind vorausgewählt („In N Meldungen übernehmen“).
+- **Erinnerungen:** wer am längsten wartet, steht oben; Farbe von rot bis grün.
+- **Neue Meldung:** Name und Top vom Konto, „Wo?“, Titel, Beschreibung mit „🎤 Einsprechen“ (Spracherkennung des Browsers), Dringlichkeit als große Auswahl, Kontaktweg als Schalter, zusätzliche Kontaktperson, Fotos.
+- **Meine Meldungen:** Nachfrage-Karten „Ist das Problem gelöst?“, Abgeschlossenes eingeklappt; in der Meldung „Ist das Problem gelöst?“, „Kontakt zur Hausmeisterei“ und „Meldung bearbeiten“. Konfetti beim Abschließen.
+- **Nicht übernommen:** das Rückmelde-Werkzeug des Prototyps (dafür gibt es Issues) und das Einlesen des Altbestands (echte Daten, gehören nicht ins Repository).
+
 ## Offen
 
 - Türnummern-Liste liegt in Nextcloud unter „09 Members Only“, Personen unter Kontakte.
 - Gemeinsames Postfach der Hausmeisterei: Adresse und Ansprechperson der HV folgen.
 - Referenz-Emails für den Ton der Entwürfe folgen.
 - Altbestand an Meldungen (bisher per Email) folgt; bis dahin erfundene Beispiele.
+- Server: Wie greift der Server auf `log.treibhausdonaufeld.at` zu? Die API ist hinter dem Single Sign-on; ein Token (`ORG_API_TOKEN`) oder eine Freigabe für den Server ist nötig.
+- Es gibt keine fest eingebauten Räume mehr (Migration `m0005`): nur die aus der API und die von Hand angelegten. Nach dem ersten Abgleich prüfen, ob Orte fehlen, die die API nicht kennt (Gänge, Stiegenhaus, Außenbereich, Aufzug), und diese von Hand anlegen.
+- Server: Kann der Mailserver Plus-Adressen (`hausmeisterei+TICKET@…`)? Dann `MAIL_PLUS_ADDRESSING=true`.
+- Server: Bot-Konto für Matrix anlegen und in den Raum einladen; authentik-Anwendung anlegen; Adresse der HV (`HV_EMAIL`, `HV_DOMAINS`).
 
 ## Ergebnisse des Hausmeistereitreffens (eingetragen 10.12.2026)
 
@@ -188,17 +231,3 @@ Antworten auf die Fragen unten: SAG beim Abschluss informieren **ja**; Verbindun
   - **Eigener Vorgang für Hausthemen:** Ein übergeordneter Vorgang „Heizung“ beim Vorstand, mit dem alle Einzelmeldungen dazu verknüpft sind. Die Hausmeisterei sieht den Stand des Vorstands, die MieterInnen bekommen eine gemeinsame Info.
   - **Getrennt lassen:** Vorstandsthemen bleiben außerhalb; in betroffenen Meldungen steht nur ein Hinweis „wird vom Vorstand mit der HV geklärt“.
 - Fehlt Euch sonst noch etwas? (notiert 02.12.2026) → siehe „Ergebnisse des Hausmeistereitreffens“.
-
-## Prototyp
-
-Ordner `prototyp/` (reines HTML/CSS/JS, kein Build):
-
-- `daten.js`: Datenschicht `DB` mit Beispieldaten, speichert im Browser. Nur diese Datei wird später gegen die Nextcloud-Anbindung getauscht.
-- `beispiele.js`: weitere erfundene Beispieldaten (zusammen 50 Meldungen).
-- `feedback.js`, `feedback.css`: Anmerkungs-Werkzeug, gehört nicht zur späteren App.
-- `app.js`: Oberfläche und Abläufe.
-- `ki.js`: simulierte Textvorschläge, später Aufruf der Nextcloud-KI-Schnittstelle.
-- `style.css`: Farben als Variablen im Nextcloud-Standard, später ans Treibhaus-Theme anpassen.
-
-Starten: Vorschau `treibhaus-meldesystem` (Port 4391), eingetragen in `MEMORYFACTORY/.claude/launch.json`.
-Im Prototyp wird nichts verschickt; Emails werden nur im Verlauf gespeichert. Der Kasten „Nur im Prototyp“ erlaubt Personenwechsel, Zeit vorspulen und simulierte HV-Antworten.

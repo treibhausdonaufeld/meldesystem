@@ -1,0 +1,26 @@
+# Meldesystem Treibhaus Donaufeld: NiceGUI-Oberfläche, SQLite und Hintergrundaufgaben in einem Image
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DATA_DIR=/data \
+    NICEGUI_STORAGE_PATH=/data/.nicegui \
+    PORT=8080 \
+    TZ=Europe/Vienna
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt \
+ && useradd --system --uid 10001 --home /data meldesystem \
+ && mkdir -p /data && chown meldesystem /data
+
+COPY meldesystem meldesystem
+COPY main.py .
+
+USER meldesystem
+VOLUME ["/data"]
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD python -c "import os,urllib.request,sys; sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"8080\")}/api/health').status == 200 else 1)"
+# Ein Prozess: Hintergrundaufgaben (Email, Matrix, Organisation) laufen im selben Prozess und dürfen nicht doppelt starten.
+# Beim Start werden fehlende Migrationen angewendet (vorher Sicherung nach /data/backups).
+CMD ["python", "-m", "meldesystem"]

@@ -1,0 +1,12 @@
+.git
+.github
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.nicegui
+data
+tests
+docs
+uebergabe
+*.env
+.env*

@@ -1,5 +1,13 @@
 # Echte Daten aus dem Haus (Namen, Mängel, Kontaktdaten): bleiben nur lokal
-prototyp/altbestand.js
+altbestand.js
 uebergabe/
+
+# Datenbank, Sicherungen, hochgeladene Dateien, Sitzungen und Zugangsdaten
+data/
+.nicegui/
+.env
+__pycache__/
+.pytest_cache/
+.ruff_cache/
 .fabs-export/
 .fabs-commit.txt

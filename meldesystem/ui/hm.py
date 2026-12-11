@@ -1,0 +1,516 @@
+"""Seiten der Hausmeisterei: alle Meldungen, an die HV melden, Posteingang, Erinnerungen, Gewerke bündeln, Räume und Zuständigkeit, Versand."""
+from datetime import datetime
+
+from fastapi import Request
+from nicegui import ui
+
+from .. import org, store
+from ..config import settings
+from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, GW_ENDE, STATUS, datum, jetzt, tage_text, zeit
+from .layout import drucken, konfetti, leer, live, seite, titel
+from .meldung import dokument_dialog, hv_dialog
+from .mieter import ort_text, tickets
+
+SORTIERUNG = {'dringend': 'Dringendes zuerst', 'neu': 'Neueste zuerst', 'alt': 'Älteste zuerst', 'hv': 'Wartet am längsten auf die HV',
+              'top': 'Nach Top', 'aktiv': 'Zuletzt geändert'}
+GRUPPIERUNG = {'': 'Keine', 'area': 'Bereich', 'trade': 'Gewerk', 'urgency': 'Dringlichkeit', 'status': 'Stand', 'top': 'Top',
+               'ansprech': 'Ansprechperson', 'group': 'Zuständige Gruppe'}
+KACHELN = {'offen': ('🗂️', 'Offen'), 'neu': ('🆕', STATUS['neu']), 'gemeldet': ('🛠️', STATUS['gemeldet']), 'erledigt': ('✅', STATUS['erledigt'])}
+GW_GRUPPE = '🛡️ Gewährleistung GU'
+
+
+def _gw_csv() -> None:
+    """Alle offenen Gewährleistungs-Mängel als Tabelle für den Generalunternehmer."""
+    ui.download.content(store.csv_export(store.gw_offen()), f'Gewaehrleistung-GU-{datetime.now():%Y-%m-%d}.csv', 'text/csv')
+
+
+def _top_schluessel(t: dict) -> tuple:
+    top = t['top'] if store.ist_top_ort(t['room']) else ''
+    zahl = ''.join(c for c in top if c.isdigit())
+    return (not top, int(zahl) if zahl else 0, top)
+
+
+def _sortiert(ts: list[dict], art: str) -> list[dict]:
+    schluessel = {'dringend': lambda t: (t['status'] == 'erledigt', t['urgency'], -t['created']), 'neu': lambda t: -t['created'],
+                  'alt': lambda t: t['created'], 'aktiv': lambda t: -t['updated'],
+                  'hv': lambda t: (t['status'] != 'gemeldet', t['last_hv_action'] or t['created']),
+                  'top': lambda t: (*_top_schluessel(t), t['urgency'])}[art]
+    return sorted(ts, key=schluessel)
+
+
+def _gruppe(t: dict, art: str) -> str:
+    if art == 'urgency':
+        # Gewährleistung GU bekommt beim Gruppieren nach Dringlichkeit eine eigene Gruppe
+        return 'Abgeschlossen' if t['status'] == 'erledigt' else GW_GRUPPE if t.get('warranty') else f'{t["urgency"]}. {DRINGLICHKEIT[t["urgency"]]["lang"]}'
+    if art == 'status':
+        return STATUS[t['status']]
+    if art == 'trade':
+        return t['trade']
+    if art == 'area':
+        return store.raum(t['room'])['area'] or 'Sonstige Orte'
+    if art == 'group':
+        return ', '.join(store.raum_gruppen(t['room'])) or 'ohne zuständige Gruppe'
+    if art == 'top':
+        return f'Top {t["top"]}' if store.ist_top_ort(t['room']) and t['top'] else 'Gemeinschaftsflächen'
+    if art == 'ansprech':
+        return store.ansprech(t).get('name') or 'ohne Ansprechperson'
+    return ''
+
+
+def erfolg_banner(p: dict) -> None:
+    for t in store.erfolge(p['id']):
+        wer = store.person(t['closed_by'])
+        with ui.element('div').classes('erfolg-banner'):
+            with ui.column().classes('gap-0'):
+                ui.label(t['id']).classes('nr')
+                ui.label(ort_text(t)).classes('text-weight-bold text-sm')
+            ui.element('span').classes('trenner')
+            with ui.column().classes('gap-0 col'):
+                ui.label(f'🎉 {ERFOLG_SPRUECHE[hash(t["id"]) % len(ERFOLG_SPRUECHE)]}').classes('text-weight-bold text-subtitle1')
+                ui.label(f'{(wer or {}).get("name", "?")} hat abgeschlossen · {t["title"]}{": " + t["closed_note"] if t["closed_note"] else ""}').classes('text-sm ellipsis-2-lines')
+            ui.button(icon='close', on_click=lambda tid=t['id']: (store.erfolg_wegklicken(tid, p['id']), banner.refresh())
+                      ).props('flat round dense color=white size=sm aria-label="Ausblenden"')
+
+
+banner = ui.refreshable(erfolg_banner)
+
+
+def pillbar(art: str, beschriftung: str, optionen: dict, wert: str, on_change) -> None:
+    with ui.element('div').classes(f'pillbar {art} no-print'):
+        ui.label(beschriftung).classes('bar-label')
+        for k, v in optionen.items():
+            ui.label(v).classes('chip' + (' on' if k == wert else '')).props('role=button tabindex=0').on('click', lambda k=k: on_change(k))
+
+
+@ui.page('/hm')
+def alle_meldungen(request: Request):
+    with seite(request, 'Alle Meldungen', nur_hm=True) as p:
+        if not p:
+            return
+        f = {'suche': '', 'kachel': 'offen', 'sort': 'dringend', 'gruppe': ''}
+        auswahl = {'ids': set(), 'neu': lambda: (leiste.refresh(), liste.refresh())}
+        titel('Alle Meldungen', 'Überblick der Hausmeisterei')
+        with ui.row().classes('w-full gap-4 items-start q-mb-md'):
+            ui.input(placeholder='🔍 Suchen nach Top, Name, Ort, Nummer oder Schaden …', on_change=lambda e: (f.update(suche=e.value or ''), liste.refresh())
+                     ).props('outlined clearable debounce=250').classes('suche col-12 col-md')
+            with ui.column().classes('col-12 col-md gap-2'):
+                banner(p)
+
+        def stand_aendern(t: dict, neu: str) -> None:
+            if store.stand_setzen(store.meldung(t['id']), neu, p):
+                ui.notify(f'{t["id"]}: {STATUS[neu]}.')
+                if neu == 'erledigt':
+                    konfetti()
+            liste.refresh()
+
+        @ui.refreshable
+        def leiste():
+            n = len(auswahl['ids'])
+            if not n:
+                return
+            ids = sorted(auswahl['ids'])
+            ts = [x for x in map(store.meldung, ids) if x]
+
+            def fertig(text: str):
+                ui.notify(text)
+                auswahl['ids'].clear()
+                auswahl['neu']()
+            with ui.row().classes('aktionsleiste items-center gap-1'):
+                ui.label(f'{n} ausgewählt').classes('text-weight-bold q-mr-sm')
+                ui.button('An HV melden', icon='send', on_click=lambda: hv_dialog(ts, p)).props('flat no-caps dense')
+                ui.button('Nachricht an alle Meldenden', icon='chat', on_click=lambda: sammel_dialog(ts, p)).props('flat no-caps dense')
+                with ui.button('Stand', icon='flag').props('flat no-caps dense'):
+                    with ui.menu():
+                        for k, v in STATUS.items():
+                            ui.menu_item(v, on_click=lambda k=k: fertig(f'{store.sammel_stand(ids, k, p)} geändert.'))
+                with ui.button('Dringlichkeit', icon='priority_high').props('flat no-caps dense'):
+                    with ui.menu():
+                        for k, d in DRINGLICHKEIT.items():
+                            ui.menu_item(f'{k}. {d["lang"]}', on_click=lambda k=k: fertig(f'{store.sammel_dringlichkeit(ids, k, p)} geändert.'))
+                with ui.button('Gewerk', icon='engineering').props('flat no-caps dense'):
+                    with ui.menu():
+                        for g in GEWERKE:
+                            ui.menu_item(g, on_click=lambda g=g: fertig(f'{store.sammel_gewerk(ids, g, p)} geändert.'))
+                with ui.button('Gewährleistung GU', icon='shield').props('flat no-caps dense'):
+                    with ui.menu():
+                        ui.menu_item('Markieren', on_click=lambda: fertig(f'{store.sammel_gewaehrleistung(ids, True, p)} markiert.'))
+                        ui.menu_item('Markierung entfernen', on_click=lambda: fertig(f'{store.sammel_gewaehrleistung(ids, False, p)} geändert.'))
+                ui.button('Excel', icon='download', on_click=lambda: ui.download.content(store.csv_export(ts), f'meldungen-{datetime.now():%Y-%m-%d}.csv', 'text/csv')
+                          ).props('flat no-caps dense')
+                ui.space()
+                ui.button('Auswahl aufheben', icon='close', on_click=lambda: (auswahl['ids'].clear(), auswahl['neu']())).props('flat no-caps dense')
+
+        @ui.refreshable
+        def liste():
+            alle = store.meldungen()
+            zahl = {'offen': sum(t['status'] != 'erledigt' for t in alle), **{k: sum(t['status'] == k for t in alle) for k in STATUS}}
+            q = f['suche'].lower().strip()
+            with ui.element('div').classes('kacheln'):
+                for k, (icon, text) in KACHELN.items():
+                    an = f['kachel'] == k and not q
+                    with ui.element('div').classes(f'kachel f-{k}' + (' on' if an else '')).props('role=button tabindex=0') \
+                            .on('click', lambda k=k: (f.update(kachel=k), liste.refresh())):
+                        ui.label(icon).classes('kachel-icon')
+                        ui.label(str(zahl[k])).classes('kachel-zahl')
+                        ui.label(text).classes('kachel-text')
+            if q:  # Suche geht über alle Meldungen, egal welche Kachel
+                ts = [t for t in alle if q in ' '.join([t['id'], t['title'], t['description'], t['room'], t['hv_nr'], t['trade'], store.melder(t)['name'],
+                                                         t['top'], f'top {t["top"]}']).lower()]
+                art, kopf = 'suche', f'🔍 Suche „{f["suche"].strip()}“'
+            else:
+                ts = [t for t in alle if (t['status'] != 'erledigt' if f['kachel'] == 'offen' else t['status'] == f['kachel'])]
+                art, kopf = f['kachel'], ' '.join(KACHELN[f['kachel']])
+            ts = _sortiert(ts, f['sort'])
+            with ui.element('div').classes(f'mappe f-{art}'):
+                with ui.element('div').classes('mappe-kopf'):
+                    ui.label(kopf).classes('mappe-titel')
+                    ui.label(str(len(ts))).classes('count')
+                    ui.space()
+                    ui.button('Alle auswählen', on_click=lambda: (auswahl['ids'].update(t['id'] for t in ts), auswahl['neu']())
+                              ).props('no-caps unelevated dense').classes('knopf q-px-md no-print')
+                    ui.button('⬇ Excel-Tabelle', on_click=lambda: ui.download.content(store.csv_export(ts), f'meldungen-{datetime.now():%Y-%m-%d}.csv', 'text/csv')
+                              ).props('no-caps unelevated dense').classes('knopf q-px-md no-print')
+                    ui.button('🖨 PDF / Drucken', on_click=drucken).props('no-caps unelevated dense').classes('knopf q-px-md no-print')
+                pillbar('gruppieren', 'Gruppieren', GRUPPIERUNG, f['gruppe'], lambda k: (f.update(gruppe=k), liste.refresh()))
+                pillbar('sortieren', 'Sortieren', SORTIERUNG, f['sort'], lambda k: (f.update(sort=k), liste.refresh()))
+                if not ts:
+                    leer('Keine Meldungen für diese Auswahl.')
+                gruppen: dict[str, list] = {}
+                for t in ts:
+                    gruppen.setdefault(_gruppe(t, f['gruppe']), []).append(t)
+                if f['gruppe'] == 'urgency':
+                    gruppen = dict(sorted(gruppen.items(), key=lambda kv: (kv[0] == 'Abgeschlossen', kv[0] == GW_GRUPPE, kv[0])))
+                elif f['gruppe']:
+                    gruppen = dict(sorted(gruppen.items(), key=lambda kv: (-len(kv[1]), kv[0])))
+                for name, liste_ in gruppen.items():
+                    if not name:
+                        tickets(liste_, hm=True, auswahl=auswahl, stand_aendern=stand_aendern)
+                        continue
+                    with ui.element('details').classes('gruppe').props('open'):
+                        with ui.element('summary'):
+                            ui.label(name)
+                            ui.label(str(len(liste_))).classes('count')
+                            if name == GW_GRUPPE:
+                                ui.button('Liste für GU', icon='download', on_click=_gw_csv).props('unelevated no-caps dense').classes('knopf q-px-md').tooltip(
+                                    'Alle offenen Gewährleistungs-Mängel als Tabelle für den Generalunternehmer')
+                        tickets(liste_, hm=True, auswahl=auswahl, stand_aendern=stand_aendern)
+
+        liste()
+        leiste()
+        live(lambda: (liste.refresh(), banner.refresh()))
+
+
+def sammel_dialog(ts: list[dict], p: dict) -> None:
+    with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 620px; max-width: 100%'):
+        ui.label(f'Nachricht an {len(ts)} meldende Personen').classes('text-h6')
+        ui.label('Platzhalter: {Vorname}, {Ticket}, {Titel}').classes('text-xs text-muted')
+        text = ui.textarea(value='Hallo {Vorname},\n\nzu Deiner Meldung {Ticket} („{Titel}“): \n\nLiebe Grüße\nDeine Hausmeisterei').props('outlined autogrow').classes('w-full')
+
+        def senden():
+            n = store.sammel_nachricht([t['id'] for t in ts], text.value, p)
+            ui.notify(f'{n} Nachrichten gesendet.', type='positive')
+            dlg.close()
+        with ui.row():
+            ui.button('Senden', icon='send', on_click=senden).props('unelevated color=primary no-caps')
+            ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
+    dlg.open()
+
+
+@ui.page('/hm/hv')
+def an_hv(request: Request):
+    """Neue Meldungen anhaken und gebündelt an die Hausverwaltung schicken."""
+    with seite(request, 'An HV melden', nur_hm=True) as p:
+        if not p:
+            return
+        titel('An die Hausverwaltung melden', 'Meldungen anhaken. Die App schreibt daraus eine gemeinsame Email, klar getrennt und mit Ticketnummern; '
+              'die Antworten der HV werden je Ticketnummer der richtigen Meldung zugeordnet.')
+        auswahl = {'ids': set(), 'neu': lambda: (inhalt.refresh(), knopf.refresh())}
+
+        @ui.refreshable
+        def knopf():
+            n = len(auswahl['ids'])
+            with ui.row().classes('aktionsleiste items-center gap-2' if n else 'hidden'):
+                ui.label(f'{n} ausgewählt').classes('text-weight-bold')
+                ui.button('✉️ Email-Entwurf erstellen', on_click=lambda: hv_dialog([x for x in map(store.meldung, sorted(auswahl['ids'])) if x], p)
+                          ).props('flat no-caps')
+                ui.space()
+                ui.button('Auswahl aufheben', on_click=lambda: (auswahl['ids'].clear(), auswahl['neu']())).props('flat no-caps dense')
+
+        @ui.refreshable
+        def inhalt():
+            ts = store.meldungen("WHERE status='neu'")
+            auswahl['ids'] &= {t['id'] for t in ts}
+            if not ts:
+                leer('Alles gemeldet. 👍')
+            for g in GEWERKE:
+                liste = sorted([t for t in ts if t['trade'] == g], key=lambda t: (t['urgency'], t['created']))
+                if not liste:
+                    continue
+                with ui.element('details').classes('gruppe').props('open'):
+                    with ui.element('summary'):
+                        ui.label(f'{g} ({len(liste)})')
+                        ui.button('Alle anhaken', on_click=lambda lst=liste: (auswahl['ids'].update(t['id'] for t in lst), auswahl['neu']())
+                                  ).props('unelevated no-caps dense').classes('knopf q-px-md')
+                        ui.button('Gebündelt melden', icon='send', on_click=lambda lst=liste: hv_dialog(lst, p)).props('unelevated color=primary no-caps dense')
+                    tickets(liste, hm=True, auswahl=auswahl)
+        inhalt()
+        knopf()
+        live(inhalt.refresh)
+
+
+@ui.page('/hm/gewerke')
+def gewerke(request: Request):
+    """Kommt ohnehin eine Firma ins Haus, kann sie gleich mehrere Meldungen erledigen."""
+    with seite(request, 'Gewerke bündeln', nur_hm=True) as p:
+        if not p:
+            return
+        titel('Gewerke bündeln', 'Kommt ohnehin eine Firma ins Haus, kann sie gleich mehrere Meldungen erledigen. Wähle das Gewerk: Die App schreibt der '
+              'Hausverwaltung eine Email mit allen passenden Meldungen, Ansprechpersonen und Telefonnummern.')
+
+        @ui.refreshable
+        def inhalt():
+            offen = store.meldungen("WHERE status<>'erledigt'")
+            if not offen:
+                leer('Keine offenen Meldungen.')
+            for g in GEWERKE:
+                liste = sorted([t for t in offen if (t['trade'] or 'Sonstiges') == g], key=lambda t: (t['urgency'], -t['created']))
+                if not liste:
+                    continue
+                with ui.element('details').classes('gruppe'):
+                    with ui.element('summary'):
+                        ui.label(g)
+                        ui.label(str(len(liste))).classes('count')
+                        ui.button('✉️ Email an die HV vorbereiten', on_click=lambda lst=liste, g=g: hv_dialog(lst, p, gewerk=g)
+                                  ).props('unelevated color=primary no-caps dense')
+                    tickets(liste, hm=True)
+            ui.label('Das Gewerk schlägt die App aus dem Text der Meldung vor. In der Meldung lässt es sich ändern.').classes('hint q-mt-md')
+        inhalt()
+        live(inhalt.refresh)
+
+
+@ui.page('/hm/posteingang')
+def posteingang(request: Request):
+    with seite(request, 'Posteingang', nur_hm=True) as p:
+        if not p:
+            return
+        titel('Posteingang HV', 'Emails, die keiner Meldung automatisch zugeordnet werden konnten, und die automatisch zugeordneten Antworten der Hausverwaltung. '
+              'Erkannte Ticketnummern sind schon vorausgewählt.')
+        optionen = {t['id']: f'{t["id"]} · {t["title"]}' for t in store.meldungen()}
+
+        @ui.refreshable
+        def inhalt():
+            items = store.posteingang()
+            offen = [i for i in items if not i['processed']]
+            fertig = [i for i in items if i['processed']]
+            if not offen:
+                leer('Nichts zuzuordnen.')
+            for i in offen:
+                vorschlag = [x for x in store.ids_im_text(f'{i["subject"]}\n{i["body"]}') if x in optionen]
+                with ui.column().classes('karte gap-1 q-mb-md'):
+                    ui.label(i['subject'] or '(ohne Betreff)').classes('karte-titel')
+                    ui.label(f'{i["sender"]} · {zeit(i["at"])}{" · Hausverwaltung" if i["from_hv"] else ""}{" · " + i["reason"] if i["reason"] else ""}').classes('hint')
+                    ui.label(store.ohne_zitat(i['body'])[:1200]).classes('text-sm').style('white-space: pre-wrap')
+                    if vorschlag:
+                        ui.label(f'💡 Erkannt: {", ".join(vorschlag)}').classes('text-sm text-weight-bold')
+                    wahl = ui.select(optionen, value=vorschlag, label='Meldungen zuordnen', multiple=True, with_input=True).props('outlined dense use-chips').classes('w-full')
+                    with ui.row():
+                        ui.button(on_click=lambda iid=i['id'], w=wahl: (store.posteingang_zuordnen(iid, w.value or [], p), ui.notify('Zugeordnet.'))
+                                  if w.value else ui.notify('Bitte eine Meldung wählen.', type='warning')).props('unelevated color=primary no-caps dense') \
+                            .bind_text_from(wahl, 'value', backward=lambda v: f'In {len(v or [])} {"Meldung" if len(v or []) == 1 else "Meldungen"} übernehmen')
+                        if i['document_id']:
+                            ui.button('Ganze Email', on_click=lambda did=i['document_id']: dokument_dialog(did)).props('flat no-caps dense')
+                        ui.button('Ignorieren', on_click=lambda iid=i['id']: (store.get_db().x('UPDATE inbox SET processed=1 WHERE id=?', (iid,)), store.bump())
+                                  ).props('flat no-caps dense')
+            if fertig:
+                with ui.element('details').classes('gruppe q-mt-md'):
+                    with ui.element('summary'):
+                        ui.label('Erledigt')
+                        ui.label(str(len(fertig))).classes('count')
+                    for i in fertig[:100]:
+                        with ui.row().classes('w-full items-center no-wrap text-sm'):
+                            ui.label('🤖' if i['auto'] else '✋')
+                            ui.label(f'{zeit(i["at"])} · {i["sender"]}: {i["subject"]}').classes('col ellipsis')
+                            for tid in i['tickets']:
+                                ui.link(tid, f'/meldung/{tid}')
+        inhalt()
+        live(inhalt.refresh)
+
+
+def _warte_farbe(tage: int) -> str:
+    """Rot, wer am längsten wartet, bis grün."""
+    return 'd1-rand' if tage >= 21 else 'd2-rand' if tage >= 10 else 'ok-rand'
+
+
+@ui.page('/hm/erinnerungen')
+def erinnerungen(request: Request):
+    with seite(request, 'Erinnerungen', nur_hm=True) as p:
+        if not p:
+            return
+        titel('Erinnerungen', 'Wer am längsten wartet, steht oben.')
+
+        @ui.refreshable
+        def inhalt():
+            if store.gw_erinnerung_faellig():
+                gw = store.gw_offen()
+                with ui.column().classes('karte warn gap-1 q-mb-md'):
+                    ui.label(f'🛡️ Gewährleistung GU endet am {datum(GW_ENDE)}').classes('karte-titel')
+                    ui.label(f'{len(gw)} {"offene Meldung ist" if len(gw) == 1 else "offene Meldungen sind"} als Gewährleistung markiert. '
+                             'Bitte rechtzeitig mit dem Generalunternehmer klären.').classes('text-sm')
+                    ui.button('Liste für GU', icon='download', on_click=_gw_csv).props('unelevated color=primary no-caps dense')
+            hv = sorted(store.faellige_hv_erinnerungen(), key=lambda t: t['last_hv_action'] or t['created'])
+            with ui.row().classes('w-full items-center q-mt-md'):
+                ui.label('Keine Antwort der Hausverwaltung').classes('text-h6 text-weight-bold')
+                ui.space()
+                if hv:
+                    ui.button(f'Nachfrage zu allen {len(hv)} an die HV', icon='send', on_click=lambda: hv_dialog(hv, p, True)).props('unelevated color=primary no-caps')
+            if not hv:
+                leer('Nichts fällig.')
+            with ui.element('div').classes('tickets'):
+                for t in hv:
+                    tage = int((jetzt() - (t['last_hv_action'] or t['created'])) // 86400)
+                    with ui.element('div').classes(f'ticket {_warte_farbe(tage)}'):
+                        ui.label(store.raum_icon(t['room'])).classes('ticket-icon')
+                        with ui.element('div').classes('ticket-main'):
+                            ui.label(f'{ort_text(t)} · {store.melder(t)["name"]}').classes('ticket-ort')
+                            ui.link(t['title'], f'/meldung/{t["id"]}').classes('ticket-titel')
+                            ui.label(f'{t["id"]}{" · HV " + t["hv_nr"] if t["hv_nr"] else ""}').classes('ticket-meta')
+                        with ui.element('div').classes('ticket-pills'):
+                            ui.label(f'seit {tage} Tagen nichts gehört').classes('pill ' + _warte_farbe(tage).replace('-rand', '').replace('ok', 's-erledigt'))
+                            ui.button('Nachfragen', on_click=lambda x=t: hv_dialog([x], p, True)).props('unelevated no-caps dense').classes('knopf q-px-md')
+                            with ui.button(icon='more_vert').props('flat round dense'):
+                                with ui.menu():
+                                    for n in (3, 7, 14):
+                                        ui.menu_item(f'In {tage_text(n)} wieder', on_click=lambda x=t, n=n: store.hv_erinnerung_spaeter(x, n, p))
+                                    ui.menu_item('Pausieren', on_click=lambda x=t: store.hv_erinnerung_pausieren(x, True, p))
+            weitere = sorted(store.faellige_weitere(), key=lambda f: f['at'])
+            ui.label('Keine Antwort von weiteren Personen').classes('text-h6 text-weight-bold q-mt-lg')
+            if not weitere:
+                leer('Nichts fällig.')
+            with ui.element('div').classes('tickets'):
+                for f in weitere:
+                    tage = int((jetzt() - f['at']) // 86400)
+                    with ui.element('div').classes(f'ticket {_warte_farbe(tage)}'):
+                        ui.label(store.raum_icon(f['room'])).classes('ticket-icon')
+                        with ui.element('div').classes('ticket-main'):
+                            ui.label(f['recipient']).classes('ticket-ort')
+                            ui.link(f['title'], f'/meldung/{f["ticket_id"]}').classes('ticket-titel')
+                            ui.label(f'{f["ticket_id"]} · gefragt am {datum(f["at"])}').classes('ticket-meta')
+                        with ui.element('div').classes('ticket-pills'):
+                            ui.button('Antwort ist da', on_click=lambda fid=f['id']: store.followup_erledigt(fid, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
+                            ui.button('+7 Tage', on_click=lambda fid=f['id']: store.followup_spaeter(fid, 7)).props('flat no-caps dense')
+        inhalt()
+        live(inhalt.refresh)
+
+
+@ui.page('/hm/raeume')
+def raeume(request: Request):
+    with seite(request, 'Räume & Zuständigkeit', nur_hm=True) as p:
+        if not p:
+            return
+        titel('Räume und Zuständigkeit')
+        stand = store.kv_get('org_stand') or {}
+        quelle = 'aus der Organisations-API' if settings.org_api_url else 'ohne Organisations-API (ORG_API_URL fehlt)'
+        ui.label(f'Gruppen und Mitglieder {quelle}' + (f', zuletzt abgeglichen {zeit(stand["zeit"])}: {stand["mitglieder"]} Mitglieder, {stand["gruppen"]} Gruppen.' if stand.get('zeit') else '.')
+                 ).classes('text-muted text-sm')
+        if stand.get('raum_api'):
+            ui.label(f'Räume aus der API: {stand.get("gemeinschaftsraeume", 0)} Gemeinschaftsräume, {stand.get("tops", 0)} Tops mit ihren Bewohner*innen.'
+                     ).classes('text-muted text-sm')
+        ui.label('Zuständig ist: von Hand gesetzt > die Gruppen, die den Raum auf ihrer Seite nennen (API) > ROOM_GROUPS > automatisch, wenn der '
+                 'Gruppenname den Raum enthält. Bei mehreren Gruppen ist die erste maßgeblich für Ansprechperson und HV-Emails; informiert werden alle. '
+                 'Ansprechperson einer Gruppe ist ihre Koordination, sonst Delegierte, außer sie wird hier von Hand gesetzt.').classes('text-muted text-xs')
+        if settings.org_api_url:
+            ui.button('Jetzt abgleichen', icon='sync', on_click=lambda: _abgleichen()).props('outline no-caps dense')
+        gruppen = {g['name']: g['name'] for g in store.gruppen()}
+        leute = {x['id']: x['name'] for x in store.mitglieder()}
+        QUELLE = {'manual': 'von Hand', 'org': 'API', 'config': 'ROOM_GROUPS', 'auto': 'automatisch', '': ''}
+
+        @ui.refreshable
+        def inhalt():
+            bereiche: dict[str, list] = {}
+            for r in store.raeume():
+                bereiche.setdefault(r['area'] or 'Sonstige Orte', []).append(r)
+            for bereich, rs in bereiche.items():
+                with ui.column().classes('karte gap-1 q-mb-md'):
+                    ui.label(bereich).classes('text-weight-bold')
+                    for r in rs:
+                        with ui.row().classes('w-full items-center no-wrap gap-2'):
+                            ui.label(f'{r["icon"]} {r["label"] or r["name"]}').classes('col-4')
+                            if r['kind'] == 'top':
+                                ui.label('Wohnung: Ansprechperson ist, wer meldet').classes('text-xs text-muted col')
+                                continue
+                            ui.select({'': '– keine –', **gruppen}, value=r['group_name'] or '', with_input=True,
+                                      on_change=lambda e, n=r['name']: store.raum_gruppe_setzen(n, e.value or None)).props('outlined dense options-dense').classes('col')
+                            weitere = store.raum_gruppen(r['name'])[1:]
+                            ui.label(QUELLE.get(r['group_source'] or '', '') + (f' · auch {", ".join(weitere)}' if weitere else '')
+                                     ).classes('text-xs text-muted').style('width: 140px')
+                            ui.label(', '.join(k['name'] for _, k in store.raum_kontakte(r['name'])) or '–').classes('text-sm col-3 ellipsis')
+            ui.label('Ansprechpersonen der Gruppen').classes('text-h6 q-mt-lg')
+            belegt = sorted({g for r in store.raeume() for g in store.raum_gruppen(r['name'])})
+            if not belegt:
+                leer('Noch keinem Raum ist eine Gruppe zugeordnet.')
+            for g in belegt:
+                ks = store.kontakt_stand(g)
+                rollen = ', '.join(f'{x["name"]} ({ {"coordination": "Koordination", "delegate": "Delegiert"}.get(x["role"], "Mitglied")})' for x in ks['rollen'])
+                with ui.column().classes('karte gap-1 q-mb-md'):
+                    ui.label(g).classes('text-weight-bold')
+                    ui.label(rollen or 'keine Mitglieder').classes('text-xs text-muted')
+                    with ui.row().classes('w-full items-center gap-2'):
+                        haupt = ui.select({'': '– aus den Rollen –', **leute}, value=ks['person_id'] or '', label='Ansprechperson', with_input=True).props('outlined dense').classes('col')
+                        vertretung = ui.select({'': '– keine –', **leute}, value=ks['deputy_id'] or '', label='Vertretung', with_input=True).props('outlined dense').classes('col')
+                        aktiv = ui.switch('Vertretung aktiv', value=ks['deputy_active'])
+                        ui.button('Speichern', on_click=lambda g=g, h=haupt, v=vertretung, a=aktiv: (store.kontakt_setzen(g, h.value or None, v.value or None, a.value),
+                                                                                                     ui.notify('Gespeichert.'))).props('flat no-caps dense')
+            ts = store.tops()
+            if ts:
+                with ui.expansion(f'Tops und Bewohner*innen ({len(ts)})', icon='home').classes('w-full q-mt-md'):
+                    ui.label('Aus der Organisations-API. Wer in einem Top wohnt, sieht die Meldungen aus dieser Wohnung.').classes('text-xs text-muted')
+                    with ui.grid(columns='auto auto 1fr').classes('gap-x-4 gap-y-1 text-sm'):
+                        for t in ts:
+                            ui.label(t['label'] or f'Top {t["name"]}').classes('text-weight-medium')
+                            ui.label(org.stockwerk(t['floor'])).classes('text-muted')
+                            ui.label(', '.join(t['bewohner']) or '–')
+            with ui.expansion('Raum hinzufügen').classes('w-full q-mt-md'):
+                with ui.row().classes('items-center gap-2'):
+                    name = ui.input('Name').props('outlined dense')
+                    icon = ui.input('Symbol', value='📍').props('outlined dense').style('width: 80px')
+                    bereich = ui.input('Bereich', value='Sonstige Orte').props('outlined dense')
+                    ui.button('Anlegen', on_click=lambda: (store.raum_anlegen(name.value, icon.value, bereich.value), inhalt.refresh()) if (name.value or '').strip() else None
+                              ).props('unelevated color=primary no-caps')
+
+        def _abgleichen():
+            try:
+                r = org.synchronisieren()
+                ui.notify(f'Abgeglichen: {r}', type='positive')
+            except Exception as fehler:  # noqa: BLE001
+                ui.notify(f'Abgleich fehlgeschlagen: {fehler}', type='negative')
+            inhalt.refresh()
+        inhalt()
+
+
+@ui.page('/hm/versand')
+def versand(request: Request):
+    with seite(request, 'Versand', nur_hm=True) as p:
+        if not p:
+            return
+        titel('Versand')
+        wege = [x for x, an in [('Email (SMTP)', settings.smtp_enabled), ('Email-Eingang (IMAP)', settings.imap_enabled), ('Matrix', settings.matrix_enabled)] if an]
+        ui.label(f'Eingerichtet: {", ".join(wege) or "nichts – Nachrichten werden nur gespeichert"}.').classes('text-muted text-sm')
+
+        @ui.refreshable
+        def inhalt():
+            rows = store.get_db().q('SELECT o.*, d.subject, d.recipient, d.kind FROM outbox o JOIN documents d ON d.id=o.document_id ORDER BY o.id DESC LIMIT 200')
+            if not rows:
+                leer('Noch nichts versendet.')
+            for r in rows:
+                with ui.row().classes('w-full items-center no-wrap text-sm q-py-xs').style('border-bottom: 1px solid var(--line-soft)'):
+                    ui.icon({'gesendet': 'check_circle', 'fehler': 'error', 'offen': 'schedule', 'nur_gespeichert': 'save'}.get(r['status'], 'help')
+                            ).style('color: var(--icon)' if r['status'] != 'fehler' else 'color: var(--err)')
+                    with ui.column().classes('gap-0 col'):
+                        ui.link(f'{"✉️" if r["kind"] == "email" else "🔔" if r["kind"] == "push" else "💬"} {r["subject"]}', '#').on('click.prevent', lambda did=r['document_id']: dokument_dialog(did))
+                        ui.label(f'an {r["recipient"]} · {zeit(r["created"])} · {r["status"]}{": " + r["error"] if r["error"] else ""}'
+                                 f'{" · nicht vor " + zeit(r["not_before"]) if r["not_before"] and r["status"] == "offen" else ""}').classes('text-xs text-muted')
+                    if r['status'] == 'fehler':
+                        ui.button('Nochmal', on_click=lambda oid=r['id']: (store.get_db().x("UPDATE outbox SET status='offen', tries=0 WHERE id=?", (oid,)), store.bump())
+                                  ).props('flat dense no-caps')
+        inhalt()
+        live(inhalt.refresh)
