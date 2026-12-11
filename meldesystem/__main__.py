@@ -5,6 +5,10 @@ from .config import settings
 
 os.environ.setdefault('NICEGUI_STORAGE_PATH', str(settings.data_dir / '.nicegui'))
 
+from . import sentry  # noqa: E402
+
+sentry.einrichten()  # vor NiceGUI initialisieren, damit FastAPI-Anfragen erfasst werden
+
 from nicegui import ui  # noqa: E402
 
 from . import main  # noqa: E402

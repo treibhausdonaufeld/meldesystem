@@ -71,7 +71,7 @@ def gesund():
     get_db().one('SELECT 1')
     s = stand(get_db().path)
     return {'ok': True, 'schema': s['aktuell'], 'auth': settings.auth_enabled, 'smtp': settings.smtp_enabled, 'imap': settings.imap_enabled,
-            'matrix': settings.matrix_enabled, 'org': bool(settings.org_api_url)}
+            'matrix': settings.matrix_enabled, 'org': bool(settings.org_api_url), 'sentry': settings.sentry_enabled}
 
 
 @app.get('/datei/{aid}')

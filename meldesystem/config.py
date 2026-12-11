@@ -21,6 +21,13 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
 def _json(name: str) -> dict:
     try:
         return json.loads(os.environ.get(name) or '{}')
@@ -92,6 +99,16 @@ class Settings:
         # Zeitplan
         self.scheduler_seconds = _int('SCHEDULER_SECONDS', 60)
         self.background = _bool('BACKGROUND', True)
+
+        # Fehlerberichte an Sentry (leerer DSN = aus)
+        self.sentry_dsn = e('SENTRY_DSN', '').strip()
+        self.sentry_environment = e('SENTRY_ENVIRONMENT', 'production').strip()
+        self.sentry_release = e('SENTRY_RELEASE', '').strip()
+        self.sentry_traces_sample_rate = _float('SENTRY_TRACES_SAMPLE_RATE', 0.0)
+
+    @property
+    def sentry_enabled(self) -> bool:
+        return bool(self.sentry_dsn)
 
     @property
     def smtp_enabled(self) -> bool:

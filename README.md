@@ -32,6 +32,7 @@ Postfach der Hausmeisterei               └── IMAP rein, SMTP raus, Versand
 | `meldesystem/org.py` | Mitglieder, Gruppen und Raum-Zuständigkeit aus `log.treibhausdonaufeld.at` |
 | `meldesystem/worker.py` | Versand, Nachfragen an MieterInnen, Info über geänderte Dringlichkeit |
 | `meldesystem/db.py`, `migrations/` | SQLite-Zugriff und Migrationen |
+| `meldesystem/sentry.py` | Fehlerberichte an Sentry (nur mit `SENTRY_DSN`) |
 | `meldesystem/config.py` | Einstellungen aus Umgebungsvariablen (siehe `.env.example`) |
 
 ## Starten
@@ -67,6 +68,16 @@ docker compose exec meldesystem python -m meldesystem.migrations upgrade   # ohn
 
 Neue Migration: Datei `meldesystem/migrations/m0003_kurzname.py` mit einer Funktion `up(conn)` anlegen. Migrationen werden
 nie nachträglich geändert, nur ergänzt.
+
+## Fehlerberichte an Sentry
+
+Mit `SENTRY_DSN` in `.env` sendet die App Fehler aus HTTP-Anfragen und aus den Hintergrundaufgaben (Email, Matrix,
+Organisation, Versand) an [Sentry](https://sentry.io). Auch `ERROR`-Logeinträge werden zu Sentry-Ereignissen, damit
+abgefangene Fehler in den Hintergrund-Threads nicht verloren gehen. Ohne `SENTRY_DSN` ist Sentry vollständig aus.
+
+Optional: `SENTRY_ENVIRONMENT` (Standard `production`), `SENTRY_RELEASE` (z. B. Git-Commit) und
+`SENTRY_TRACES_SAMPLE_RATE` für Performance-Tracing (`0` = aus, `1` = alle Anfragen). Standardmäßig werden keine
+Benutzerdaten, HTTP-Anfrageinhalte oder lokalen Variablen an Sentry gesendet.
 
 ## Aussehen
 
