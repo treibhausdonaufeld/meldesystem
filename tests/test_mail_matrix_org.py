@@ -149,14 +149,134 @@ def test_matrix_start_loggt_raum_bei_fehlendem_beitritt(monkeypatch, caplog):
 
     with httpx.Client(transport=httpx.MockTransport(antwort), base_url='https://matrix.example') as client:
         bot = matrix.Matrix(client=client)
-        with caplog.at_level(logging.ERROR, logger='meldesystem.matrix'), pytest.raises(httpx.HTTPStatusError):
-            bot.start()
+        with caplog.at_level(logging.INFO, logger='meldesystem.matrix'):
+            assert bot.start() is False  # kein Lesen aus Matrix, nur eine Info
 
-    assert bot.raum == raum_id
+    assert bot.raum == ''
+    assert all(r.levelno == logging.INFO for r in caplog.records)
+    assert 'nur über die Web-App' in caplog.text
     assert '#ug-hausmeisterei:treibhaus.example' in caplog.text
     assert raum_id in caplog.text
     assert 'M_FORBIDDEN' in caplog.text
     assert 'eingeladen' in caplog.text
+
+
+@pytest.mark.parametrize('raum', ['', 'hausmeisterei', '#unbekannt:treibhaus.example'])
+def test_matrix_start_ohne_gueltigen_raum_liest_nicht(monkeypatch, caplog, raum):
+    from meldesystem import matrix
+
+    monkeypatch.setattr(config.settings, 'matrix_room', raum)
+
+    def antwort(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith('/account/whoami'):
+            return httpx.Response(200, json={'user_id': '@bot:treibhaus.example'})
+        if '/directory/room/' in request.url.path:
+            return httpx.Response(404, json={'errcode': 'M_NOT_FOUND', 'error': 'Room alias not found'})
+        raise AssertionError(f'unerwartete Anfrage: {request.url}')
+
+    with httpx.Client(transport=httpx.MockTransport(antwort), base_url='https://matrix.example') as client:
+        bot = matrix.Matrix(client=client)
+        with caplog.at_level(logging.INFO, logger='meldesystem.matrix'):
+            assert bot.start() is False
+    assert 'nur über die Web-App' in caplog.text and all(r.levelno == logging.INFO for r in caplog.records)
+
+
+def test_matrix_starte_ohne_raum_bleibt_fuer_versand(monkeypatch):
+    """Ohne nutzbaren Raum läuft keine Sync-Schleife und kein neuer Versuch; der Bot bleibt für den Versand."""
+    import threading
+
+    from meldesystem import matrix
+
+    class Bot:
+        raum = ''
+
+        def start(self):
+            return False
+
+        def sync_schleife(self, stop):
+            raise AssertionError('darf ohne Raum nicht lesen')
+
+    monkeypatch.setattr(matrix, 'Matrix', Bot)
+    stop = threading.Event()
+    t = threading.Thread(target=matrix.starte, args=(stop,))
+    t.start()
+    for _ in range(100):
+        if matrix.bot():
+            break
+        threading.Event().wait(0.01)
+    assert isinstance(matrix.bot(), Bot)
+    stop.set()
+    t.join(2)
+    assert not t.is_alive()
+    monkeypatch.setattr(matrix, '_bot', None)
+
+
+def test_gruppen_matrix_raum(umgebung, monkeypatch):
+    monkeypatch.setattr(config.settings, 'matrix_group_room_template', '#{name}:treibhaus.example')
+    umgebung.x("INSERT INTO groups(name, matrix_room) VALUES('Raumteam Bewegung', '#rt-bewegung:treibhaus.example')")
+    umgebung.x("INSERT INTO groups(name) VALUES('AG Küche & Garten')")
+    assert store.gruppen_matrix_raum('Raumteam Bewegung') == '#rt-bewegung:treibhaus.example'
+    assert store.gruppen_matrix_raum('AG Küche & Garten') == '#ag-kueche-garten:treibhaus.example'
+    assert store.gruppen_matrix_raum(None) == ''
+    monkeypatch.setattr(config.settings, 'matrix_group_room_template', '')
+    assert store.gruppen_matrix_raum('AG Küche & Garten') == ''
+
+
+def test_neue_meldung_an_gruppenkanal(umgebung, monkeypatch):
+    from meldesystem import matrix
+
+    monkeypatch.setattr(config.settings, 'matrix_homeserver', 'https://matrix.example')
+    monkeypatch.setattr(config.settings, 'matrix_token', 'x')
+    monkeypatch.setattr(config.settings, 'matrix_group_room_template', '#{name}:treibhaus.example')
+    umgebung.x("INSERT INTO rooms(name,icon,kind,area,sort,floor,label,source) VALUES('Bewegungsraum','🤸','common','Keller',300,-1,'Bewegungsraum','org')")
+    umgebung.x("INSERT INTO groups(name, matrix_room) VALUES('Raumteam Bewegung', '#rt-bewegung:treibhaus.example'), ('Yoga-AG', '#yoga:treibhaus.example')")
+    umgebung.x("INSERT INTO room_groups(room, group_name, source) VALUES('Bewegungsraum','Raumteam Bewegung','org'), ('Bewegungsraum','Yoga-AG','org')")
+    umgebung.x("UPDATE rooms SET group_name='Raumteam Bewegung', group_source='org' WHERE name='Bewegungsraum'")
+
+    t = store.meldung_anlegen(_p('mira'), 'Matte kaputt', 'Die Yogamatte ist gerissen', 'Bewegungsraum')
+    docs = umgebung.q("SELECT * FROM documents WHERE recipient LIKE '#%'")
+    assert [d['recipient'] for d in docs] == ['#rt-bewegung:treibhaus.example']  # nur die erste Gruppe
+    assert t['id'] in docs[0]['body'] and 'Matte kaputt' in docs[0]['body']
+    assert any('Matrix-Kanal von Raumteam Bewegung' in e['text'] for e in store.verlauf(t['id']))
+
+    gesendet = []
+
+    class Bot:
+        def kanal_nachricht(self, alias, text):
+            gesendet.append((alias, text))
+
+    monkeypatch.setattr(matrix, '_bot', Bot())
+    worker.warteschlange_abarbeiten()
+    assert gesendet and gesendet[0][0] == '#rt-bewegung:treibhaus.example'
+    assert store.dokument(docs[0]['id'])['delivery_status'] == 'gesendet'
+
+    # Wohnung: kein Gruppenkanal
+    store.meldung_anlegen(_p('mira'), 'Wasserhahn tropft', '', 'Wohnung')
+    assert umgebung.wert("SELECT COUNT(*) FROM documents WHERE recipient LIKE '#%'") == 1
+
+
+def test_matrix_kanal_nachricht_tritt_bei():
+    from meldesystem import matrix
+
+    anfragen = []
+
+    def antwort(request: httpx.Request) -> httpx.Response:
+        anfragen.append(request.url.path)
+        if '/directory/room/' in request.url.path:
+            return httpx.Response(200, json={'room_id': '!rt:treibhaus.example'})
+        if request.url.path.endswith('/joined_rooms'):
+            return httpx.Response(200, json={'joined_rooms': []})
+        if '/join/' in request.url.path:
+            return httpx.Response(200, json={'room_id': '!rt:treibhaus.example'})
+        if '/send/m.room.message/' in request.url.path:
+            return httpx.Response(200, json={'event_id': '$e'})
+        raise AssertionError(f'unerwartete Anfrage: {request.url}')
+
+    with httpx.Client(transport=httpx.MockTransport(antwort), base_url='https://matrix.example') as client:
+        bot = matrix.Matrix(client=client)
+        assert bot.kanal_nachricht('#rt-bewegung:treibhaus.example', 'Hallo') == '$e'
+        assert bot.kanal_nachricht('#rt-bewegung:treibhaus.example', 'Nochmal') == '$e'
+    assert sum('/join/' in a for a in anfragen) == 1 and sum('/directory/room/' in a for a in anfragen) == 1
 
 
 def test_matrix_start_tritt_bereits_beigetretenem_raum_nicht_erneut_bei(monkeypatch, caplog):
@@ -195,7 +315,7 @@ def test_organisation_mit_top_und_raeumen(umgebung, monkeypatch):
         {'username': 'lu', 'displayname': 'Lu', 'top': '', 'groups': [{'name': 'Werkzeug-AG', 'role': 'coordination'}]},
     ]
     gruppen = [{'name': 'Hausmeisterei', 'parent_group': None, 'members': []}, {'name': 'HM Werkzeug', 'parent_group': 'Hausmeisterei', 'members': []},
-               {'name': 'Werkzeug-AG', 'parent_group': None, 'members': []}, {'name': 'Raumteam Sauna', 'parent_group': None, 'members': []}]
+               {'name': 'Werkzeug-AG', 'parent_group': None, 'members': []}, {'name': 'Raumteam Sauna', 'parent_group': None, 'members': [], 'matrix_room': '#rt-sauna:treibhaus.example'}]
     # GET /api/v1/rooms laut Spezifikation: Gemeinschaftsräume mit Gruppen und Koordination, Tops mit Bewohner*innen
     api_raeume = [
         {'name': 'Sauna', 'label': 'Sauna', 'floor': -1, 'kind': 'community', 'residents': [],
@@ -221,6 +341,9 @@ def test_organisation_mit_top_und_raeumen(umgebung, monkeypatch):
     assert store.raum_gruppen('Sauna') == ['Raumteam Sauna', 'Werkzeug-AG']
     assert 'Sauna' in store.raeume_von('lu')
     assert [k['id'] for _, k in store.raum_kontakte('Sauna')] == ['lu']
+    # Matrix-Kanal der Gruppe aus der API, sonst aus dem Gruppennamen
+    assert store.gruppen_matrix_raum('Raumteam Sauna') == '#rt-sauna:treibhaus.example'
+    assert store.gruppen_matrix_raum('Werkzeug-AG') == '#werkzeug-ag:treibhausdonaufeld.at'
     # neuer Raum aus der API, mit Stockwerk und Symbol; Gruppe ohne Mitglieder wird trotzdem angelegt
     v = store.raum('Viertelsaal')
     assert (v['area'], v['floor'], v['source'], v['group_name'], v['icon']) == ('Erdgeschoss', 0, 'org', 'AG Viertel', '🎪')

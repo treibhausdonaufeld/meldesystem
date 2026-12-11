@@ -139,6 +139,12 @@ def neu_im_bereich(t: dict, an: dict, gruppe: str, von: str) -> str:
             f'den Stand siehst Du hier:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
 
 
+def neu_fuer_gruppe(t: dict, gruppe: str, von: str) -> str:
+    """Nachricht in den Matrix-Kanal der zuständigen Gruppe über eine neue Meldung."""
+    return (f'📋 Neue Meldung in Eurem Bereich ({gruppe}): {t["id"]}\n\n{t["title"]} – {t["room"]}\n{satz(t["description"])}\n\n'
+            f'Gemeldet von {von}. Die Hausmeisterei kümmert sich darum; den Stand seht Ihr hier:\n{link(t["id"])}')
+
+
 def zusatz_info(t: dict, an: dict, von: str) -> str:
     return (f'Hallo {vorname(an["name"])},\n\n{von} hat eine Meldung erstellt und Dich als zusätzliche Kontaktperson angegeben:\n\n'
             f'{t["id"]}: {t["title"]}\nOrt: {ort(t)}\n\nDu bekommst alle weiteren Nachrichten dazu und siehst die Meldung unter „Meine Meldungen“:\n'

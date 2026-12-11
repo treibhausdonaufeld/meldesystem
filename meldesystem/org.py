@@ -7,6 +7,8 @@ Daraus entstehen:
   - Personen: id = Nextcloud-Benutzername, Name, authentik-Name (für die Anmeldung), Top-Nummer
   - Gruppen mit Obergruppe und Mitgliedschaften samt Rolle; Hausmeisterei = Gruppe aus HAUSMEISTEREI_GROUPS oder deren Untergruppe
   - Ansprechperson einer Gruppe: Koordination, sonst Delegierte (von Hand gesetzte Ansprechpersonen haben Vorrang)
+  - Matrix-Kanal einer Gruppe (Feld matrix_room, z. B. #rt-bewegung:treibhausdonaufeld.at); fehlt er, wird er aus dem
+    Gruppennamen abgeleitet (MATRIX_GROUP_ROOM_TEMPLATE)
 
 GET /api/v1/rooms    -> alle Räume mit Stockwerk: Tops (kind=private) mit Bewohner*innen, Gemeinschaftsräume
                         (kind=community) mit den Gruppen, die den Raum auf ihrer Seite nennen, samt Koordination
@@ -174,6 +176,7 @@ def raeume_zuordnen(api_raeume: list[dict] | None = None) -> int:
 def uebernehmen(mitglieder: list[dict], gruppen: list[dict], api_raeume: list[dict] | None = None) -> dict:
     db = get_db()
     eltern: dict[str, str | None] = {g['name']: g.get('parent_group') for g in gruppen}
+    kanaele = {g['name']: str(g.get('matrix_room') or '').strip() for g in gruppen}
     for m in mitglieder:
         for g in m.get('groups', []):
             eltern.setdefault(g['name'], g.get('parent_group'))
@@ -183,7 +186,7 @@ def uebernehmen(mitglieder: list[dict], gruppen: list[dict], api_raeume: list[di
         for name in eltern:
             db.x('INSERT INTO groups(name,parent,active) VALUES(?,NULL,1) ON CONFLICT(name) DO UPDATE SET active=1', (name,))
         for name, parent in eltern.items():  # zweiter Durchgang, damit jede Obergruppe schon existiert
-            db.x('UPDATE groups SET parent=? WHERE name=?', (parent if parent in eltern else None, name))
+            db.x('UPDATE groups SET parent=?, matrix_room=? WHERE name=?', (parent if parent in eltern else None, kanaele.get(name, ''), name))
         gesehen = set()
         for mg in mitglieder:
             uid = (mg.get('username') or '').strip()

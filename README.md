@@ -152,6 +152,13 @@ kann sie und eine Vertretung von Hand setzen. Sie wird über neue Meldungen in i
 „Mein Bereich“ und steht in Emails an die HV als Kontakt für Termine. In Wohnung und Balkon ist es die meldende Person;
 Mitwohnende im selben Top sehen die Meldungen ihrer Wohnung.
 
+**Matrix-Kanal einer Gruppe:** Bei einer neuen Meldung in einem Gemeinschaftsraum schickt der Bot zusätzlich eine Nachricht in
+den Matrix-Kanal der maßgeblichen (ersten) zuständigen Gruppe, z. B. Bewegungsraum → Raumteam Bewegung →
+`#rt-bewegung:treibhausdonaufeld.at`. Der Kanal kommt aus `GET /api/v1/groups` (Feld `matrix_room`); fehlt er, wird er aus
+dem Gruppennamen gebildet (`MATRIX_GROUP_ROOM_TEMPLATE`, Voreinstellung `#{name}:treibhausdonaufeld.at`, Name klein, Leer-
+und Sonderzeichen werden zu „-“: „Raumteam Bewegung“ → `#raumteam-bewegung:…`). Der Bot tritt dem Kanal beim ersten Senden
+bei; ist der Kanal nicht öffentlich, muss das Bot-Konto eingeladen werden.
+
 Die Matrix-ID entsteht aus `MATRIX_USER_TEMPLATE`, die Email kommt bei der Anmeldung aus authentik (oder `EMAIL_TEMPLATE`).
 
 ## Beschlüsse des Hausmeistereitreffens
@@ -169,7 +176,9 @@ Die Matrix-ID entsteht aus `MATRIX_USER_TEMPLATE`, die Email kommt bei der Anmel
 - **Matrix:** Ein Bot-Konto liest `MATRIX_ROOM`. Jede neue Nachricht wird eine Meldung (Ort und Top werden aus dem Text erkannt),
   der Bot antwortet im Thread mit der Ticketnummer. Antworten im Thread, Antworten auf den Bot, Nachrichten mit einer
   Ticketnummer und Fotos kurz nach der eigenen Nachricht landen bei der Meldung. Nachrichten an Personen gehen als
-  Direktnachricht (oder per Email, je nach gewähltem Kontaktweg).
+  Direktnachricht (oder per Email, je nach gewähltem Kontaktweg). Ist `MATRIX_ROOM` leer oder ungültig (Alias unbekannt,
+  kein Beitritt möglich), steht nur ein Hinweis im Log: Meldungen entstehen dann nur über die Web-App (und Email),
+  Nachrichten an Personen und Gruppenkanäle verschickt der Bot weiterhin.
 - **Email:** Das Postfach wird per IMAP gelesen (oder per `POST /api/inbound/email` mit `X-Inbound-Token`). Emails bekannter
   Mitglieder werden neue Meldungen (mit Eingangsbestätigung); unbekannte landen im Posteingang.
 

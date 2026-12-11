@@ -1,10 +1,13 @@
-"""Matrix-Bot: liest den Raum der Hausmeisterei und legt daraus Meldungen an; schickt Nachrichten an Personen.
+"""Matrix-Bot: liest den Raum der Hausmeisterei und legt daraus Meldungen an; schickt Nachrichten an Personen und Gruppen.
+
+Ist MATRIX_ROOM nicht gesetzt oder ungültig (Alias unbekannt, kein Beitritt möglich), liest der Bot keinen Raum:
+Meldungen entstehen dann nur über die Web-App (und Email); Nachrichten an Personen und Gruppenkanäle gehen weiter.
 
 - Neue Nachricht im Raum (nicht in einem Thread)      -> neue Meldung, der Bot antwortet im Thread mit der Ticketnummer
 - Antwort im Thread einer Meldung / Antwort auf den Bot -> wird an diese Meldung angehängt
 - Nachricht mit einer bekannten Ticketnummer          -> wird an diese Meldung angehängt
 - Bild/Datei ohne Text                                -> hängt an der letzten Meldung derselben Person (5 Minuten), sonst neue Meldung
-Nachrichten an Personen (art 'nachricht') gehen als Direktnachricht."""
+Nachrichten an Personen (art 'nachricht') gehen als Direktnachricht, Nachrichten an Gruppen in deren Matrix-Kanal."""
 import json
 import logging
 import re
@@ -41,6 +44,7 @@ class Matrix:
                                            headers={"Authorization": f"Bearer {settings.matrix_token}"})
         self.ich = ""
         self.raum = ""
+        self.beigetreten: dict[str, str] = {}  # Alias -> Raum-ID der Räume, in denen der Bot sicher Mitglied ist
 
     # ---------- Grundlagen ----------
     def _get(self, pfad: str, **kw) -> dict:
@@ -66,29 +70,60 @@ class Matrix:
             return False
         return raum in beigetreten
 
-    def start(self) -> None:
-        self.ich = self._get("/_matrix/client/v3/account/whoami")["user_id"]
-        alias = settings.matrix_room
+    def beitreten(self, alias: str, stufe: int = logging.WARNING) -> str:
+        """Löst einen Raum-Alias (#name:server) auf und tritt bei, falls nötig. Gibt die Raum-ID zurück.
+        Wirft httpx.HTTPStatusError, wenn der Alias unbekannt ist oder der Beitritt nicht klappt."""
+        if alias in self.beigetreten:
+            return self.beigetreten[alias]
         raum = alias
         if raum.startswith("#"):
             try:
                 raum = self._get(f"/_matrix/client/v3/directory/room/{quote(raum)}")["room_id"]
             except httpx.HTTPStatusError as e:
-                log.error("Matrix: Raum-Alias %s konnte nicht aufgelöst werden: HTTP %s (%s)",
-                          alias, e.response.status_code, _fehlertext(e.response))
+                log.log(stufe, "Matrix: Raum-Alias %s konnte nicht aufgelöst werden: HTTP %s (%s)",
+                            alias, e.response.status_code, _fehlertext(e.response))
                 raise
-        self.raum = raum
         if self._ist_mitglied(raum):
-            log.info("Matrix: %s liest %s (%s), ist bereits Mitglied", self.ich, alias, raum)
-            return
+            log.info("Matrix: %s ist bereits Mitglied in %s (%s)", self.ich or "Bot", alias, raum)
+        else:
+            try:
+                self._post(f"/_matrix/client/v3/join/{quote(raum)}", {})
+            except httpx.HTTPStatusError as e:
+                hinweis = " – das Bot-Konto muss in den Raum eingeladen werden" if e.response.status_code == 403 else ""
+                log.log(stufe, "Matrix: %s kann dem Raum %s (Raum-ID %s) nicht beitreten: HTTP %s (%s)%s",
+                            self.ich or "Bot", alias, raum, e.response.status_code, _fehlertext(e.response), hinweis)
+                raise
+            log.info("Matrix: %s ist %s (%s) beigetreten", self.ich or "Bot", alias, raum)
+        self.beigetreten[alias] = raum
+        return raum
+
+    def start(self) -> bool:
+        """Anmelden und dem Raum der Hausmeisterei beitreten. False, wenn MATRIX_ROOM fehlt oder ungültig ist:
+        dann werden keine Meldungen aus Matrix angelegt, der Versand von Nachrichten geht trotzdem."""
+        self.ich = self._get("/_matrix/client/v3/account/whoami")["user_id"]
+        alias = settings.matrix_room.strip()
+        if not alias:
+            log.info("Matrix: MATRIX_ROOM ist nicht gesetzt – Meldungen kommen nur über die Web-App, "
+                     "der Bot verschickt nur Nachrichten")
+            return False
+        if not alias.startswith(("#", "!")) or ":" not in alias:
+            log.info("Matrix: MATRIX_ROOM %r ist ungültig (erwartet #name:server oder !id:server) – Meldungen kommen "
+                     "nur über die Web-App, der Bot verschickt nur Nachrichten", alias)
+            return False
         try:
-            self._post(f"/_matrix/client/v3/join/{quote(raum)}", {})
+            self.raum = self.beitreten(alias, logging.INFO)
         except httpx.HTTPStatusError as e:
-            hinweis = " – das Bot-Konto muss in den Raum eingeladen werden" if e.response.status_code == 403 else ""
-            log.error("Matrix: %s kann dem Raum %s (Raum-ID %s) nicht beitreten: HTTP %s (%s)%s",
-                      self.ich, alias, raum, e.response.status_code, _fehlertext(e.response), hinweis)
-            raise
-        log.info("Matrix: %s liest %s (%s), ist beigetreten", self.ich, alias, raum)
+            if e.response.status_code >= 500:
+                raise  # Server gerade nicht erreichbar: später neu versuchen
+            log.info("Matrix: Raum %s (MATRIX_ROOM) ist nicht nutzbar – Meldungen kommen nur über die Web-App, "
+                     "der Bot verschickt nur Nachrichten", alias)
+            return False
+        log.info("Matrix: %s liest %s (%s)", self.ich, alias, self.raum)
+        return True
+
+    def kanal_nachricht(self, alias: str, text: str) -> str:
+        """Nachricht in einen Gruppenkanal (Alias oder Raum-ID); tritt dem Kanal bei Bedarf bei."""
+        return self.senden(self.beitreten(alias), text)
 
     def senden(self, raum: str, text: str, bezug: dict | None = None) -> str:
         inhalt: dict = {"msgtype": "m.text", "body": text}
@@ -245,8 +280,10 @@ def starte(stop) -> None:
         try:
             bot = Matrix()
             _bot = bot
-            bot.start()
-            bot.sync_schleife(stop)
+            if bot.start():
+                bot.sync_schleife(stop)
+            else:
+                stop.wait()  # kein Raum zum Lesen: der Bot bleibt nur für den Versand
         except Exception:
             log.exception("Matrix-Bot gestoppt (Raum %s / Raum-ID %s), neuer Versuch in 60 s",
                           settings.matrix_room, getattr(bot, 'raum', '') or 'noch nicht aufgelöst')
