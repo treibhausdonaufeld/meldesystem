@@ -185,6 +185,25 @@ def raum_gruppen(name: str) -> list[str]:
     return ([erste] if erste else []) + [g for g in alle if g != erste]
 
 
+_UMLAUTE = str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss'})
+
+
+def matrix_kanalname(gruppe: str) -> str:
+    """Gruppenname als Teil eines Matrix-Raum-Alias: klein, Leer- und ungültige Zeichen werden zu „-“."""
+    return re.sub(r'[^a-z0-9._=]+', '-', gruppe.lower().translate(_UMLAUTE)).strip('-')
+
+
+def gruppen_matrix_raum(gruppe: str | None) -> str:
+    """Matrix-Kanal einer Gruppe: aus der Organisations-API, sonst aus dem Gruppennamen (MATRIX_GROUP_ROOM_TEMPLATE)."""
+    if not gruppe:
+        return ''
+    kanal = get_db().wert('SELECT matrix_room FROM groups WHERE name=?', (gruppe,))
+    if kanal:
+        return kanal
+    name = matrix_kanalname(gruppe)
+    return settings.matrix_group_room_template.format(name=name) if name and settings.matrix_group_room_template else ''
+
+
 def raum_kontakte(name: str) -> list[tuple[str, dict]]:
     """(Gruppe, Ansprechperson) für alle zuständigen Gruppen eines Raums, ohne doppelte Personen."""
     aus, schon = [], set()
@@ -405,6 +424,12 @@ def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Son
             dok = dokument_anlegen('nachricht', 'Meldesystem', k['name'], f'Neue Meldung in Deinem Bereich: {tid}',
                                    texts.neu_im_bereich(t, k, gruppe, name or p['name']), [tid], empfaenger_id=k['id'])
             eintrag(tid, 'Meldesystem', 'system', f'{k["name"]} als Ansprechperson ({gruppe}) informiert.', dok)
+        # Allgemeinfläche: Nachricht in den Matrix-Kanal der maßgeblichen (ersten) zuständigen Gruppe
+        gruppe = None if ist_top_ort(ort) else next(iter(raum_gruppen(ort)), None)
+        kanal = gruppen_matrix_raum(gruppe) if settings.matrix_enabled else ''
+        if kanal:
+            dok = dokument_anlegen('nachricht', 'Meldesystem', kanal, f'Neue Meldung {tid}', texts.neu_fuer_gruppe(meldung(tid), gruppe, name or p['name']), [tid])
+            eintrag(tid, 'Meldesystem', 'system', f'Matrix-Kanal von {gruppe} ({kanal}) informiert.', dok)
         if top and not p.get('top') and p.get('source') in ('org', 'login'):
             person_aendern(p['id'], top=top)
         leute = _zusatz_speichern(tid, p['id'], zusatz or [])

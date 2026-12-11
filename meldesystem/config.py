@@ -93,8 +93,11 @@ class Settings:
         # Matrix
         self.matrix_homeserver = e('MATRIX_HOMESERVER', '').rstrip('/')
         self.matrix_token = e('MATRIX_ACCESS_TOKEN', '')
-        self.matrix_room = e('MATRIX_ROOM', '#hausmeisterei:treibhausdonaufeld.at')
+        self.matrix_room = e('MATRIX_ROOM', '').strip()  # leer: keine Meldungen aus Matrix, nur Versand
         self.matrix_reply = _bool('MATRIX_REPLY', True)
+        # Matrix-Kanal einer Gruppe, wenn die Organisations-API keinen liefert ({name} = Gruppenname, Leer- und
+        # Sonderzeichen werden zu „-“); leer = kein Fallback
+        self.matrix_group_room_template = e('MATRIX_GROUP_ROOM_TEMPLATE', '#{name}:treibhausdonaufeld.at').strip()
 
         # Zeitplan
         self.scheduler_seconds = _int('SCHEDULER_SECONDS', 60)

@@ -40,6 +40,13 @@ def versende(dok: dict) -> tuple[str, str]:
         if not settings.smtp_enabled:
             return 'nur_gespeichert', 'SMTP nicht eingerichtet'
         return 'gesendet', 'Email an ' + mailer.dokument_senden(dok, dok['tickets'])
+    an = str(dok.get('recipient', '')).strip()
+    if an.startswith(('#', '!')):  # Matrix-Kanal einer Gruppe
+        if not settings.matrix_enabled:
+            return 'nur_gespeichert', 'Matrix nicht eingerichtet'
+        b = matrix.bot() or matrix.Matrix()
+        b.kanal_nachricht(an, dok['body'])
+        return 'gesendet', f'Matrix-Kanal {an}'
     p = _empfaenger_person(dok)
     erledigt, fehler = [], []
     for weg in _wege(dok, p):
