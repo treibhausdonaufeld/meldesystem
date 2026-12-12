@@ -891,6 +891,11 @@ def beschreibung_aendern(t: dict, neu: str, von: dict) -> None:
         bump()
 
 
+def frisch_abgeschlossen(t: dict) -> bool:
+    """Von der meldenden Person abgeschlossen und von der Hausmeisterei noch nicht geöffnet (grüne Marke in der Liste)."""
+    return t['status'] == 'erledigt' and bool(t.get('closed_by')) and not t['closed_seen']
+
+
 def als_gesehen(t: dict) -> None:
     if not t['seen_hm'] or not t['closed_seen']:
         with get_db().tx():

@@ -235,6 +235,7 @@ a.ticket-titel {{ color: var(--ink); text-decoration: none; }} a.ticket-titel:ho
   .ticket-pills {{ flex: 1 1 100%; max-width: 100%; justify-content: flex-start; gap: 6px; }}
   .ticket-pills .pill {{ font-size: 12.5px; padding: 2px 9px; }}
   .neu-marke {{ top: -8px; left: auto; right: -4px; font-size: 11.5px; padding: 2px 8px; transform: rotate(6deg); }}
+  .fertig-marke {{ top: -8px; left: auto; right: -4px; font-size: 11px; padding: 2px 8px; transform: rotate(4deg); }}
   .erfolg-banner {{ padding: 8px 10px 8px 12px; gap: 10px; border-radius: 12px; }}
   .erfolg-banner .text-subtitle1 {{ font-size: 15px; line-height: 1.25; }}
   .erfolg-banner .text-sm {{ font-size: 13px; }}
@@ -242,6 +243,9 @@ a.ticket-titel {{ color: var(--ink); text-decoration: none; }} a.ticket-titel:ho
 }}
 .aktionsleiste {{ position: sticky; bottom: 12px; z-index: 20; background: var(--primary); color: var(--on-primary); border-radius: 16px; padding: 8px 12px;
   box-shadow: var(--shadow-up); width: 100%; }}
+.fertig-marke {{ position: absolute; top: -10px; left: -10px; z-index: 2; padding: 3px 10px; border-radius: 9px; background: var(--ok); color: #fff; font-size: 12.5px;
+  font-weight: 800; transform: rotate(-4deg); box-shadow: 0 2px 6px rgba(0,0,0,.2); pointer-events: none; }}
+.kachel-frisch {{ position: absolute; top: -9px; right: 10px; padding: 2px 9px; border-radius: 9px; background: var(--ok); color: #fff; font-size: 12px; font-weight: 800; }}
 .erfolg-banner {{ background: var(--erfolg-bg); color: #fff; border-radius: 16px; padding: 12px 16px; display: flex; gap: 14px; align-items: center;
   box-shadow: var(--shadow); position: relative; }}
 .erfolg-banner .nr {{ font-size: 21px; font-weight: 800; letter-spacing: .02em; }}

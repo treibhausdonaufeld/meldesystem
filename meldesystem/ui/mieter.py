@@ -26,6 +26,8 @@ def ticket_karte(t: dict, hm: bool = False, auswahl: dict | None = None, anhaeng
             .on('keydown.enter', lambda: ui.navigate.to(f'/meldung/{t["id"]}')):
         if neu:
             ui.label('NEU').classes('neu-marke')
+        if hm and store.frisch_abgeschlossen(t):
+            ui.label('✓ Von MelderIn abgeschlossen').classes('fertig-marke')
         if auswahl is not None:
             def umschalten(e, tid=t['id']):
                 (auswahl['ids'].add if e.value else auswahl['ids'].discard)(tid)

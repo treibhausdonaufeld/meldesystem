@@ -144,12 +144,15 @@ def alle_meldungen(request: Request):
         def liste():
             alle = store.meldungen()
             zahl = {'offen': sum(t['status'] != 'erledigt' for t in alle), **{k: sum(t['status'] == k for t in alle) for k in STATUS}}
+            frisch = sum(store.frisch_abgeschlossen(t) for t in alle)  # von MelderInnen abgeschlossen, noch nicht angesehen
             q = f['suche'].lower().strip()
             with ui.element('div').classes('kacheln'):
                 for k, (icon, text) in KACHELN.items():
                     an = f['kachel'] == k and not q
                     with ui.element('div').classes(f'kachel f-{k}' + (' on' if an else '')).props('role=button tabindex=0') \
                             .on('click', lambda k=k: (f.update(kachel=k), liste.refresh())):
+                        if k == 'erledigt' and frisch:
+                            ui.label(f'✓ {frisch} neu').classes('kachel-frisch')
                         ui.label(icon).classes('kachel-icon')
                         ui.label(str(zahl[k])).classes('kachel-zahl')
                         ui.label(text).classes('kachel-text')
