@@ -7,12 +7,14 @@ from nicegui import app, ui
 
 from .. import store, texts
 from ..config import settings
-from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, KONTAKT, STATUS, WOCHENTAGE, datum, kb, reihe, vorname, zeit
+from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, STATUS, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
 from .layout import drucken, dringlichkeit_chip, sofort, gw_chip, konfetti, leer, live, pill, seite, stand_chip
 from .mieter import dringlichkeit_wahl, kontakt_wahl, ort_auswahl, zusatz_auswahl
 
 ART_TEXT = {'mieter': 'Meldende Person', 'hm': 'Hausmeisterei', 'hv': 'Hausverwaltung', 'system': 'System'}
 ART_ICON = {'mieter': 'person', 'hm': 'handyman', 'hv': 'apartment', 'system': 'settings'}
+# Farbe und Marke je Absender im Verlauf (store.absender_arten)
+VON_TEXT = {'hm': 'Hausmeisterei', 'hv': 'Hausverwaltung', 'gu': 'Baufirma (GU)', 'vorstand': 'Vorstand', 'mieter': 'Meldende Person', 'system': ''}
 
 
 def dokument_dialog(did: str) -> None:
@@ -39,22 +41,31 @@ def _esc(s: str) -> str:
 
 
 def verlauf_anzeigen(t: dict, hm: bool, plus=None) -> None:
-    """Zeitleiste wie im Prototyp; oben der Knopf „Nächste Aktion“."""
+    """Zeitleiste wie im Prototyp; oben der Knopf „Nächste Aktion“. Jeder Vorgang steht in einem eigenen Rahmen,
+    gefärbt nach Absender: Hausmeisterei, Hausverwaltung, Baufirma (GU), Vorstand, meldende Person."""
+    eintraege = [e for e in reversed(store.verlauf(t['id']))
+                 if hm or not (e['kind'] == 'system' and e['text'].startswith(('Email von Hand', 'Antwort der Hausverwaltung automatisch')))]
+    arten = store.absender_arten(eintraege)
+    if hm and len(set(arten) - {'system'}) > 1:
+        with ui.row().classes('von-legende gap-1 q-mb-sm no-print'):
+            for art in [a for a in VON_TEXT if a in arten and VON_TEXT[a]]:
+                ui.label(VON_TEXT[art]).classes(f'von-marke von-{art}')
     with ui.element('ul').classes('timeline'):
         if plus:
             with ui.element('li').classes('plus-li no-print'):
                 plus()
-        for e in reversed(store.verlauf(t['id'])):
-            if not hm and e['kind'] == 'system' and e['text'].startswith(('Email von Hand', 'Antwort der Hausverwaltung automatisch')):
-                continue
+        for e, art in zip(eintraege, arten, strict=True):
             d = datetime.fromtimestamp(e['at'])
-            with ui.element('li').classes(e['kind']):
+            with ui.element('li').classes(f'{e["kind"]} von-{art}'), ui.element('div').classes('vorgang'):
                 with ui.element('div').classes('when'):
                     ui.html(f'<span class="tag"><b>{WOCHENTAGE[d.weekday()]}., {d:%d.%m.%Y}</b> {d:%H:%M} Uhr</span>', sanitize=False)
+                    if VON_TEXT[art]:
+                        ui.label(VON_TEXT[art]).classes(f'von-marke von-{art}')
                     ui.label(e['who']).classes('wer')
-                ui.label(e['text']).classes('text')
+                kontakt_text(e['text'], 'text')
                 if e['document_id'] and (hm or e['kind'] != 'hv'):
-                    ui.link('✉️ Email/Nachricht ansehen', '#').classes('text-sm').on('click.prevent', lambda did=e['document_id']: dokument_dialog(did))
+                    ui.button('Email/Nachricht ansehen', icon='mail_outline', color=None, on_click=lambda did=e['document_id']: dokument_dialog(did)) \
+                        .props('unelevated rounded no-caps dense').classes('pille q-mt-xs')
 
 
 def anhaenge_anzeigen(t: dict) -> None:
@@ -71,12 +82,23 @@ def anhaenge_anzeigen(t: dict) -> None:
                     ui.chip(f'{a["name"]} ({kb(a["size"])})', icon='attach_file').props('outline')
 
 
-def kopieren(wert: str, text: str | None = None) -> None:
+def kopieren(wert: str, text: str | None = None) -> ui.label:
     """Wert mit Kopier-Knopf (Telefonnummer, Matrix-ID, Email)."""
     def los():
         ui.clipboard.write(wert)
         ui.notify(f'„{wert}“ kopiert.')
-    ui.label(f'{text or wert} 📋').classes('kopier').on('click', los).tooltip('Kopieren')
+    return ui.label(f'{text or wert} 📋').classes('kopier').on('click', los).tooltip('Kopieren')
+
+
+def kontakt_text(text: str, klassen: str = '') -> None:
+    """Text, in dem Telefonnummern, Email-Adressen und Matrix-Namen per Klick kopiert werden (nicht für Email-Texte)."""
+    teile = kontakt_teile(text)
+    if not any(kontakt for _, kontakt in teile):
+        ui.label(text).classes(klassen)
+        return
+    with ui.element('div').classes(klassen):
+        for stueck, kontakt in teile:
+            (kopieren(stueck) if kontakt else ui.label(stueck)).classes('kt-teil')
 
 
 def kopfkarte(t: dict) -> None:
@@ -147,7 +169,7 @@ def details_karte(t: dict, hm: bool, p: dict, bearbeiten=None) -> None:
                 feld('Nummer der HV', lambda: kopieren(t['hv_nr']))
         if t['status'] == 'erledigt' and t['closed_at']:
             wer = store.person(t['closed_by']) if t['closed_by'] else None
-            ui.label(f'🎉 {ERFOLG_SPRUECHE[hash(t["id"]) % len(ERFOLG_SPRUECHE)]}! Abgeschlossen{" von " + wer["name"] if wer else ""} am {datum(t["closed_at"])}'
+            ui.label(f'🎉 {erfolg_spruch(t["id"])}! Abgeschlossen{" von " + wer["name"] if wer else ""} am {datum(t["closed_at"])}'
                      f'{": " + t["closed_note"] if t["closed_note"] else ""}').classes('erfolg q-pa-sm q-mt-md')
 
 
@@ -367,7 +389,7 @@ def hm_ansicht(t: dict, p: dict) -> None:
                 with ui.row().classes('gap-2'):
                     ui.button(f'💬 An {store.melder(t)["vorname"]}', on_click=lambda: melder_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
                     ui.button('📨 An weitere', on_click=lambda: weitere_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
-                    ui.button('📞 Gespräch', on_click=lambda: gespraech_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
+                    ui.button('📞 Gesprächsprotokoll erstellen', on_click=lambda: gespraech_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
             massnahmen_karte(t, p)
             followup_karte(t, p)
             weitere_angaben_karte(t, p)
@@ -377,7 +399,9 @@ def hm_ansicht(t: dict, p: dict) -> None:
                     ui.label('📞 Gesprächsprotokoll').classes('karte-titel')
                     for g in gespraeche:
                         ui.label(f'{datum(g["at"])} · {g["by_name"]} mit {g["partner"] or g["partner_kind"]}').classes('hint')
-                        ui.label(g['text']).classes('text-sm').style('white-space: pre-wrap')
+                        if g['phone']:
+                            kopieren(g['phone'], f'Tel. {g["phone"]}').classes('text-sm self-start')
+                        kontakt_text(g['text'], 'text-sm pre-wrap')
 
 
 def wahlknopf(text: str, art: str, an: bool, on_click) -> None:
@@ -454,6 +478,8 @@ def beschreibung_dialog(t: dict, p: dict) -> None:
     with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 600px; max-width: 100%'):
         titel = ui.input('Titel', value=t['title']).props('outlined').classes('w-full')
         text = ui.textarea('Beschreibung', value=t['description']).props('outlined autogrow').classes('w-full')
+        if t['hv_mail_sent']:
+            ui.label('ℹ️ Die Hausverwaltung hat noch die frühere Fassung. Wichtige Änderungen bitte über „Nachricht an die Hausverwaltung“ nachreichen.').classes('hint')
 
         def speichern():
             store.feld_setzen(t, 'title', titel.value.strip(), p)

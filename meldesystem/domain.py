@@ -1,5 +1,6 @@
 """Feste Begriffe und kleine Helfer, die überall gebraucht werden."""
 import re
+import zlib
 import time
 from datetime import datetime
 
@@ -90,3 +91,26 @@ def tage_text(n: int) -> str:
 
 def kb(n: int) -> str:
     return f'{n / 1048576:.1f} MB' if n > 1048576 else f'{max(1, round(n / 1024))} KB'
+
+
+def erfolg_spruch(tid: str) -> str:
+    """Spruch fürs Erfolgsbanner, fest je Meldung (crc32 statt hash(): der ändert sich bei jedem Neustart)."""
+    return ERFOLG_SPRUECHE[zlib.crc32(tid.encode()) % len(ERFOLG_SPRUECHE)]
+
+
+# Telefonnummern, Email-Adressen und Matrix-Namen in Verlaufstexten und Gesprächsprotokollen (per Klick kopierbar)
+KONTAKT_RE = re.compile(r'@[\w.=-]+:[\w-]+(?:\.[\w-]+)*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w-])(?:\+|0)\d[\d /()-]{5,}\d')
+
+
+def kontakt_teile(text: str) -> list[tuple[str, bool]]:
+    """Zerlegt einen Text in (Stück, ist_kontakt), damit Kontakte einzeln kopierbar angezeigt werden können."""
+    text = text or ''
+    teile, pos = [], 0
+    for m in KONTAKT_RE.finditer(text):
+        if m.start() > pos:
+            teile.append((text[pos:m.start()], False))
+        teile.append((m.group(), True))
+        pos = m.end()
+    if pos < len(text) or not teile:
+        teile.append((text[pos:], False))
+    return teile

@@ -6,8 +6,8 @@ from nicegui import ui
 
 from .. import org, store
 from ..config import settings
-from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, GW_ENDE, STATUS, datum, jetzt, tage_text, zeit
-from .layout import drucken, konfetti, leer, live, seite, titel
+from ..domain import DRINGLICHKEIT, GEWERKE, GW_ENDE, STATUS, datum, erfolg_spruch, jetzt, tage_text, zeit
+from .layout import drucken, feuerwerk, konfetti, leer, live, seite, titel
 from .meldung import dokument_dialog, hv_dialog
 from .mieter import ort_text, tickets
 
@@ -58,18 +58,20 @@ def _gruppe(t: dict, art: str) -> str:
 
 
 def erfolg_banner(p: dict) -> None:
-    for t in store.erfolge(p['id']):
+    ts = store.erfolge(p['id'])
+    for t in ts:
         wer = store.person(t['closed_by'])
-        with ui.element('div').classes('erfolg-banner'):
+        with ui.element('div').classes('erfolg-banner').props(f'data-id={t["id"]}'):
             with ui.column().classes('gap-0'):
                 ui.label(t['id']).classes('nr')
                 ui.label(ort_text(t)).classes('text-weight-bold text-sm')
             ui.element('span').classes('trenner')
             with ui.column().classes('gap-0 col'):
-                ui.label(f'🎉 {ERFOLG_SPRUECHE[hash(t["id"]) % len(ERFOLG_SPRUECHE)]}').classes('text-weight-bold text-subtitle1')
+                ui.label(f'🎉 {erfolg_spruch(t["id"])}').classes('text-weight-bold text-subtitle1')
                 ui.label(f'{(wer or {}).get("name", "?")} hat abgeschlossen · {t["title"]}{": " + t["closed_note"] if t["closed_note"] else ""}').classes('text-sm ellipsis-2-lines')
             ui.button(icon='close', on_click=lambda tid=t['id']: (store.erfolg_wegklicken(tid, p['id']), banner.refresh())
                       ).props('flat round dense color=white size=sm aria-label="Ausblenden"')
+    feuerwerk([t['id'] for t in ts])
 
 
 banner = ui.refreshable(erfolg_banner)
@@ -144,12 +146,15 @@ def alle_meldungen(request: Request):
         def liste():
             alle = store.meldungen()
             zahl = {'offen': sum(t['status'] != 'erledigt' for t in alle), **{k: sum(t['status'] == k for t in alle) for k in STATUS}}
+            frisch = sum(store.frisch_abgeschlossen(t) for t in alle)  # von MelderInnen abgeschlossen, noch nicht angesehen
             q = f['suche'].lower().strip()
             with ui.element('div').classes('kacheln'):
                 for k, (icon, text) in KACHELN.items():
                     an = f['kachel'] == k and not q
                     with ui.element('div').classes(f'kachel f-{k}' + (' on' if an else '')).props('role=button tabindex=0') \
                             .on('click', lambda k=k: (f.update(kachel=k), liste.refresh())):
+                        if k == 'erledigt' and frisch:
+                            ui.label(f'✓ {frisch} neu').classes('kachel-frisch')
                         ui.label(icon).classes('kachel-icon')
                         ui.label(str(zahl[k])).classes('kachel-zahl')
                         ui.label(text).classes('kachel-text')

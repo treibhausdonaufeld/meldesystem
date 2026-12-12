@@ -87,6 +87,9 @@ class Settings:
         self.hv_name = e('HV_NAME', 'Hausverwaltung')
         self.hv_addresses = [a.lower() for a in _list('HV_ADDRESSES', self.hv_email)]
         self.hv_domains = [d.lower().lstrip('@') for d in _list('HV_DOMAINS')]
+        # Generalunternehmer und Baufirmen: Absender-Domains und Namensteile, für die Farbe im Verlauf
+        self.gu_domains = [d.lower().lstrip('@') for d in _list('GU_DOMAINS')]
+        self.gu_namen = [n.lower() for n in _list('GU_NAMEN', 'ARGE,Schanze,Sedlak')]
         self.mail_inbound_known_only = _bool('MAIL_INBOUND_KNOWN_ONLY', True)
         self.inbound_token = e('INBOUND_TOKEN', '')
 
