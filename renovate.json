@@ -1,8 +1,12 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
+  "extends": [
+    "config:recommended"
+  ],
   "timezone": "Europe/Vienna",
-  "schedule": ["at any time"],
+  "schedule": [
+    "at any time"
+  ],
   "branchPrefix": "renovate/",
   "dependencyDashboard": {
     "enabled": true
@@ -14,15 +18,31 @@
   "recreateWhen": "always",
   "automerge": false,
   "platformAutomerge": false,
+  "separateMajorMinor": false,
+  "separateMultipleMajor": false,
   "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": ["at any time"]
+    "enabled": false
   },
   "packageRules": [
     {
-      "matchManagers": ["pep621"],
-      "matchUpdateTypes": ["major", "minor", "patch", "pin", "digest", "rollback"],
-      "groupName": "Python-Abhängigkeiten"
+      "description": "Alle Aktualisierungen in einem einzigen PR bündeln; die Lock-Datei wird darin gleich mit aufgefrischt (statt eines eigenen Lock-File-Maintenance-PRs).",
+      "matchPackageNames": [
+        "*"
+      ],
+      "groupName": "alle Abhängigkeiten",
+      "groupSlug": "alle-abhaengigkeiten"
     }
-  ]
+  ],
+  "postUpgradeTasks": {
+    "installTools": {
+      "uv": {}
+    },
+    "commands": [
+      "uv lock --upgrade"
+    ],
+    "fileFilters": [
+      "uv.lock"
+    ],
+    "executionMode": "branch"
+  }
 }
