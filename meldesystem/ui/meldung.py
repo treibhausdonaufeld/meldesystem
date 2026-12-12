@@ -454,6 +454,8 @@ def beschreibung_dialog(t: dict, p: dict) -> None:
     with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 600px; max-width: 100%'):
         titel = ui.input('Titel', value=t['title']).props('outlined').classes('w-full')
         text = ui.textarea('Beschreibung', value=t['description']).props('outlined autogrow').classes('w-full')
+        if t['hv_mail_sent']:
+            ui.label('ℹ️ Die Hausverwaltung hat noch die frühere Fassung. Wichtige Änderungen bitte über „Nachricht an die Hausverwaltung“ nachreichen.').classes('hint')
 
         def speichern():
             store.feld_setzen(t, 'title', titel.value.strip(), p)
