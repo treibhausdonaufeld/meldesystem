@@ -246,6 +246,7 @@ a.ticket-titel {{ color: var(--ink); text-decoration: none; }} a.ticket-titel:ho
 .fertig-marke {{ position: absolute; top: -10px; left: -10px; z-index: 2; padding: 3px 10px; border-radius: 9px; background: var(--ok); color: #fff; font-size: 12.5px;
   font-weight: 800; transform: rotate(-4deg); box-shadow: 0 2px 6px rgba(0,0,0,.2); pointer-events: none; }}
 .kachel-frisch {{ position: absolute; top: -9px; right: 10px; padding: 2px 9px; border-radius: 9px; background: var(--ok); color: #fff; font-size: 12px; font-weight: 800; }}
+canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(100% + 100px); height: calc(100% + 90px); pointer-events: none; z-index: 3; }}
 .erfolg-banner {{ background: var(--erfolg-bg); color: #fff; border-radius: 16px; padding: 12px 16px; display: flex; gap: 14px; align-items: center;
   box-shadow: var(--shadow); position: relative; }}
 .erfolg-banner .nr {{ font-size: 21px; font-weight: 800; letter-spacing: .02em; }}

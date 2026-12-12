@@ -1,5 +1,6 @@
 """Rahmen jeder Seite: Kopf mit Logo, Navigation, Personenwahl (nur ohne Anmeldung) und Aktualisierung."""
 import html
+import json
 from contextlib import contextmanager
 from typing import Callable, Iterator
 
@@ -174,6 +175,43 @@ document.body.appendChild(s); setTimeout(() => s.remove(), 3600); } })()"""
 
 def konfetti() -> None:
     ui.run_javascript(KONFETTI)
+
+
+# Feuerwerk wie im Prototyp: Raketen steigen auf und zerplatzen in Funken mit Schweif (etwa 2,5 s).
+# Je Banner nur einmal pro Browser-Tab (sessionStorage), weil die Seite bei Änderungen neu zeichnet.
+FEUERWERK = """((ids) => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+let schon = []; try { schon = JSON.parse(sessionStorage.getItem('gefeiert') || '[]'); } catch (e) {}
+const funken = (b) => { const cv = document.createElement('canvas'); cv.className = 'feuerwerk'; b.appendChild(cv);
+  const r = cv.getBoundingClientRect(), k = window.devicePixelRatio || 1; if (!r.width) { cv.remove(); return; }
+  cv.width = r.width * k; cv.height = r.height * k; const c = cv.getContext('2d'); c.scale(k, k); c.lineCap = 'round';
+  const farben = ['#ffd166', '#ff6b6b', '#4dd4ff', '#ffffff', '#ff9ff3', '#8affc1', '#ffb347', '#c3a6ff'], teile = [], raketen = [], STEIG = 320, B = r.width, H = r.height;
+  const rakete = (x, y, start) => { raketen.push({ x, y, start }); const n = 54 + (Math.random() * 16 | 0), f1 = farben[Math.random() * farben.length | 0], f2 = farben[Math.random() * farben.length | 0];
+    for (let i = 0; i < n; i++) { const w = i / n * Math.PI * 2 + Math.random() * .25, v = 2.2 + Math.random() * 2.2;
+      teile.push({ x, y, vx: Math.cos(w) * v, vy: Math.sin(w) * v, start: start + STEIG, leben: 1100 + Math.random() * 700, farbe: i % 3 ? f1 : f2, r: 1.6 + Math.random() * 1.6, funkeln: Math.random() < .35 }); } };
+  [[.2, .3, 0], [.62, .22, 300], [.86, .42, 620], [.4, .5, 940], [.74, .18, 1250]].forEach(([x, y, s]) => rakete(B * x, H * y, s));
+  const ort = (p, a) => { const s = a / 16, weg = 30 * (1 - Math.exp(-s / 30)); return [p.x + p.vx * weg, p.y + p.vy * weg + .0045 * s * s]; };
+  const t0 = performance.now();
+  const bild = (t) => { const dt = t - t0; let lebt = false; c.clearRect(0, 0, B, H);
+    for (const q of raketen) { const a = dt - q.start; if (a < 0) { lebt = true; continue; } if (a > STEIG) continue; lebt = true;
+      const f = a / STEIG, y = H + 10 - (H + 10 - q.y) * (1 - Math.pow(1 - f, 2)), y0 = Math.min(H + 10, y + 26), g = c.createLinearGradient(q.x, y0, q.x, y);
+      g.addColorStop(0, 'rgba(255,220,150,0)'); g.addColorStop(1, 'rgba(255,240,200,.95)'); c.strokeStyle = g; c.lineWidth = 2.2;
+      c.beginPath(); c.moveTo(q.x, y0); c.lineTo(q.x, y); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(q.x, y, 2.4, 0, 7); c.fill(); }
+    for (const p of teile) { const a = dt - p.start; if (a > p.leben) continue; lebt = true; if (a < 0) continue;
+      const f = 1 - a / p.leben, [x, y] = ort(p, a), [x0, y0] = ort(p, Math.max(0, a - 70)), hell = p.funkeln && f < .6 ? (Math.sin(a / 35) > 0 ? 1 : .25) : 1;
+      c.globalAlpha = Math.max(0, f) * hell; c.strokeStyle = p.farbe; c.lineWidth = p.r * (.6 + f * .8); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x, y); c.stroke();
+      if (a < 260) { c.globalAlpha = (1 - a / 260) * .5; c.fillStyle = p.farbe; c.beginPath(); c.arc(p.x, p.y, 18 * (1 - a / 260) + 4, 0, 7); c.fill(); } }
+    c.globalAlpha = 1; if (lebt) requestAnimationFrame(bild); else cv.remove(); };
+  requestAnimationFrame(bild); };
+setTimeout(() => { let n = 0;
+  for (const id of ids) { if (schon.includes(id)) continue; const b = document.querySelector('.erfolg-banner[data-id="' + id + '"]'); if (!b) continue;
+    schon.push(id); setTimeout(() => funken(b), n++ * 260); }
+  try { sessionStorage.setItem('gefeiert', JSON.stringify(schon)); } catch (e) {} }, 300); })(__IDS__)"""
+
+
+def feuerwerk(ids: list[str]) -> None:
+    """Feuerwerk über Erfolgsbannern, die in diesem Browser-Tab noch nicht gefeiert wurden."""
+    if ids:
+        ui.run_javascript(FEUERWERK.replace('__IDS__', json.dumps(ids)))
 
 
 def drucken() -> None:
