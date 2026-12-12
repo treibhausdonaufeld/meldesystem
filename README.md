@@ -236,6 +236,47 @@ Passwort. Die produktiven Werte stehen in `iac/services/melde/env-vars`; das Pas
 Wichtig: Export und Plan enthalten personenbezogene Daten. Nur lokal bzw. unter `/mnt/thd-data/melde/import` mit
 engen Rechten halten und nach der Prüfung löschen. Die drei Unterbefehle haben `--help`.
 
+## Altbestand aus Listen einlesen (Mängelliste, Protokolle)
+
+Mängel, die nur in Listen stehen (Mängelliste der AG Haus, Wohnungsübergabe- und Übernahmeprotokolle), kommen über
+`meldesystem.listenimport` herein. Eingabe ist eine geprüfte CSV-Datei, je Mangel eine Zeile; die Spalten beschreibt
+der Kopf von `meldesystem/listenimport.py`. Fotos liegen in einem Ordner daneben (Unterordner werden durchsucht).
+
+```bash
+# Probelauf: zeigt je Zeile, was passieren würde (meldende Person, Ort, Fotos), schreibt nichts
+uv run python -m meldesystem.listenimport --plan ~/thd-listen-import/altbestand-plan.csv --fotos ~/thd-listen-import/fotos
+
+# Schreiben (vorher entsteht eine Sicherung unter backups/)
+uv run python -m meldesystem.listenimport --plan ~/thd-listen-import/altbestand-plan.csv --fotos ~/thd-listen-import/fotos --apply
+```
+
+Auf dem Server wie beim Mail-Import als einmaligen Container mit gestoppter App, Plan und Fotos unter
+`/mnt/thd-data/melde/import` (im Container `/data/import`):
+
+```bash
+docker compose stop meldesystem
+docker compose run --rm --no-deps meldesystem \
+  python -m meldesystem.listenimport --plan /data/import/altbestand-plan.csv --fotos /data/import/fotos --apply
+docker compose start meldesystem
+```
+
+Was der Import macht:
+
+- **Nichts wird versendet**: keine Bestätigung, keine Matrix-Nachricht, kein Push, kein outbox-Eintrag.
+- **Meldende Person**: angegeben (`meldende_person`), sonst wer im Top wohnt (`top_residents`), sonst die Hausmeisterei.
+  Wohnungs-Meldungen sehen damit alle im Top unter „Meine Meldungen“, wie bei jeder anderen Meldung aus der Wohnung.
+- **Nachfragen**: offene Meldungen von Bewohner*innen bekommen die erste Nachfrage „Ist das Problem gelöst?“ erst
+  `--nachfrage-tage` Tage nach dem Import (Vorgabe 14), mit `--ohne-nachfrage` gar keine. Meldungen der Hausmeisterei
+  und wieder geöffnete Meldungen bekommen keine Nachfrage. Der Probelauf sagt, wie viele Nachfragen ab wann anstehen.
+- **Offene Meldungen** stehen auf „Gemeldet“ mit pausierter HV-Erinnerung; abgeschlossene auf „Erledigt“.
+- **Zuordnen** (`aktion=zuordnen`, `meldung=<Ticketnummer>`): hängt Text und Fotos als Verlaufseintrag an eine bestehende
+  Meldung, mit `wieder_oeffnen=ja` wird sie wieder geöffnet.
+- **Prüfhinweise**: Zeilen mit ausgefüllter Spalte `pruefen` bleiben draußen, bis der Hinweis geklärt und gelöscht ist.
+- **Wiederholbar**: Jede Zeile wird je `--kennung` (Vorgabe `altbestand`) nur einmal übernommen; ein zweiter Lauf
+  überspringt Bekanntes. Der Bericht `<plan>-bericht.csv` listet je Zeile das Ergebnis.
+
+Auch diese Liste enthält personenbezogene Daten: nicht ins Repo, nur auf dem Server mit engen Rechten, danach löschen.
+
 ## Hausverwaltung nur per Email, alles bei der Meldung
 
 Jede Email an die HV trägt die Ticketnummer(n) im Betreff (`[2026-12-052]`), eine eigene Message-ID und verweist
