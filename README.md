@@ -182,6 +182,60 @@ Die Matrix-ID entsteht aus `MATRIX_USER_TEMPLATE`, die Email kommt bei der Anmel
 - **Email:** Das Postfach wird per IMAP gelesen (oder per `POST /api/inbound/email` mit `X-Inbound-Token`). Emails bekannter
   Mitglieder werden neue Meldungen (mit Eingangsbestätigung); unbekannte landen im Posteingang.
 
+## Altbestand aus dem Postfach einlesen
+
+Ältere Emails aus `hausmeisterei@treibhausdonaufeld.at` lassen sich als Meldungen mit vollem Verlauf übernehmen. Der
+Ablauf ist dreiteilig und schreibt erst nach einer Prüfung durch die Hausmeisterei in die Datenbank:
+
+```bash
+# 1. Nur lesend exportieren (INBOX + Sent), nichts wird als gelesen markiert
+uv run python -m meldesystem.mailimport export --folders INBOX,Sent --out ~/thd-mail-import/export
+
+# 2. Fäden bilden und den Prüfplan schreiben (app-db = Kopie der produktiven SQLite)
+uv run python -m meldesystem.mailimport analyze \
+  --export ~/thd-mail-import/export \
+  --app-db ~/thd-mail-import/app.sqlite3 \
+  --hv-address admin@treibhausdonaufeld.at \
+  --out ~/thd-mail-import/plan
+
+# 3. Erst proben, dann schreiben; ohne --apply wird nichts geändert
+mkdir -p ~/thd-mail-import/rehearsal-data
+cp ~/thd-mail-import/app.sqlite3 ~/thd-mail-import/rehearsal-data/meldesystem.sqlite3
+DATA_DIR=~/thd-mail-import/rehearsal-data \
+  uv run python -m meldesystem.mailimport apply \
+  --export ~/thd-mail-import/export \
+  --plan ~/thd-mail-import/plan/import-plan.csv \
+  --apply
+```
+
+Auf dem Server laufen Export und Plan unter `/mnt/thd-data/melde/import` (im Container `/data/import`). Dort die App
+kurz stoppen und den Import als einmaligen Container starten:
+
+```bash
+docker compose stop meldesystem
+docker compose run --rm --no-deps meldesystem \
+  python -m meldesystem.mailimport apply \
+  --export /data/import/export \
+  --plan /data/import/plan/import-plan.csv \
+  --apply
+docker compose start meldesystem
+```
+
+`import-plan.csv` ist die Prüfliste: je Faden eine Zeile mit `action` (`skip`, `inbox`, `attach`, `new_ticket`), `ticket_id`
+bei `attach`, sowie Titel, Ort, Top, Dringlichkeit und Stand. `report.html` zeigt dieselben Fäden mit Vorschauen.
+Zum Import müssen `import-plan.csv` und die daneben liegende `staging.sqlite3` gemeinsam vorliegen; der Exportordner
+bleibt für die Anhänge nötig. Der Import versendet nichts, legt keine `outbox`-Einträge an und setzt importierte
+Meldungen standardmäßig auf `erledigt` mit `next_check=NULL`, damit keine Nachfragen an alte AbsenderInnen gehen.
+Offene Importe (`status` in der Prüfliste ändern) bekommen `next_check` in der Zukunft und eine pausierte
+HV-Erinnerung; beides lässt sich in der Meldung wieder anpassen. Ein erneuter Lauf ist idempotent; vor dem Schreiben
+entsteht eine Sicherung unter `/data/backups/`.
+
+`export` liest `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER` und `IMAP_PASSWORD` aus der Umgebung und fragt sonst nach dem
+Passwort. Die produktiven Werte stehen in `iac/services/melde/env-vars`; das Passwort nicht in die Shell-History schreiben.
+
+Wichtig: Export und Plan enthalten personenbezogene Daten. Nur lokal bzw. unter `/mnt/thd-data/melde/import` mit
+engen Rechten halten und nach der Prüfung löschen. Die drei Unterbefehle haben `--help`.
+
 ## Hausverwaltung nur per Email, alles bei der Meldung
 
 Jede Email an die HV trägt die Ticketnummer(n) im Betreff (`[2026-12-052]`), eine eigene Message-ID und verweist

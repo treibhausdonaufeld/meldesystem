@@ -381,10 +381,12 @@ def _naechste_nummer(jahr: int) -> int:
     return int(get_db().wert('SELECT COALESCE(MAX(seq),0) FROM tickets WHERE year=?', (jahr,), 0)) + 1
 
 
-def eintrag(tid: str, wer: str, art: str, text: str, dok: str | None = None, at: float | None = None) -> None:
+def eintrag(tid: str, wer: str, art: str, text: str, dok: str | None = None, at: float | None = None,
+            updated: float | None = None) -> None:
+    """Einen Verlaufseintrag anlegen. ``updated`` hält beim Altbestand-Import das historische Datum."""
     db = get_db()
     db.x('INSERT INTO events(ticket_id,at,who,kind,text,document_id) VALUES(?,?,?,?,?,?)', (tid, at or jetzt(), wer, art, text, dok))
-    db.x('UPDATE tickets SET updated=? WHERE id=?', (jetzt(), tid))
+    db.x('UPDATE tickets SET updated=? WHERE id=?', (updated or jetzt(), tid))
 
 
 def verlauf(tid: str) -> list[dict]:
@@ -446,6 +448,45 @@ def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Son
     return meldung(tid)
 
 
+def meldung_importieren(p: dict, titel: str, beschreibung: str = '', ort: str = 'Sonstiges', dringlichkeit: int = 2,
+                        kontakt: list[str] | None = None, at: float | None = None, status: str = 'erledigt',
+                        top: str | None = None, name: str = '', trade: str = '', quelle: str = 'email',
+                        hv_mail_sent: bool = False, last_hv_action: float | None = None, next_check: float | None = None,
+                        aktualisiert_am: float | None = None, geschlossen_am: float | None = None,
+                        notiz: str = '') -> dict:
+    """Eine Meldung aus dem Postfach-Altbestand anlegen – ohne Benachrichtigungen.
+
+    Anders als ``meldung_anlegen`` wird nichts versendet: keine Bestätigungsemail, keine
+    Matrix-Nachricht, kein Push und kein outbox-Eintrag. Historische Meldungen sind
+    standardmäßig abgeschlossen und haben keinen Nachfrage-Termin (``next_check=NULL``),
+    damit der Worker nicht sofort alte AbsenderInnen anschreibt.
+    """
+    db = get_db()
+    at = at or jetzt()
+    status = status if status in STATUS else 'erledigt'
+    top = str(top if top is not None else p.get('top') or '').strip()
+    titel = (titel or 'Ohne Titel').strip()[:200]
+    beschreibung = (beschreibung or '').strip()
+    wege = [k for k in (kontakt or ['email']) if k in ('matrix', 'email')] or ['email']
+    dringlichkeit = dringlichkeit if dringlichkeit in DRINGLICHKEIT else 2
+    naechste = None if status == 'erledigt' else (next_check or jetzt() + 14 * TAG)
+    geschlossen = geschlossen_am or (at if status == 'erledigt' else None)
+    aktualisiert = aktualisiert_am or at
+    with db.tx():
+        jahr = datetime.fromtimestamp(at).year
+        seq = _naechste_nummer(jahr)
+        tid = ticket_nr(at, seq)
+        db.x('INSERT INTO tickets(id,year,seq,reporter_id,reporter_name,top,title,description,room,urgency,contact,status,trade,source,'
+             'created,updated,next_check,hv_mail_sent,last_hv_action,hv_reminder_paused,prio_locked,seen_hm,closed_at,closed_by,closed_note,closed_seen) '
+             'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+             (tid, jahr, seq, p['id'], name.strip() or p['name'], top, titel, beschreibung, (ort or 'Sonstiges').strip(), dringlichkeit,
+              ','.join(wege), status, trade or gewerk_vorschlag(f'{titel} {beschreibung}'), quelle, at, aktualisiert, naechste,
+              int(hv_mail_sent), last_hv_action, 1, 1, 1, geschlossen, None, notiz, 1))
+        eintrag(tid, 'Meldesystem', 'system', notiz or 'Meldung aus dem Postfach-Altbestand importiert.',
+                at=at, updated=aktualisiert)
+    return meldung(tid)
+
+
 def _zusatz_speichern(tid: str, melder_id: str, ids: list[str]) -> list[dict]:
     """Setzt die zusätzlichen Kontaktpersonen; gibt die neu hinzugekommenen zurück."""
     db = get_db()
@@ -501,9 +542,9 @@ def push_dringend(t: dict) -> None:
 
 
 # ---------- Dateien ----------
-def datei_speichern(inhalt: bytes, name: str, mime: str) -> str:
+def datei_speichern(inhalt: bytes, name: str, mime: str, at: float | None = None) -> str:
     fid = uuid.uuid4().hex
-    created = jetzt()
+    created = at or jetzt()
     ordner = dateien_ordner() / datei_unterordner(created)
     ordner.mkdir(parents=True, exist_ok=True)
     (ordner / fid).write_bytes(inhalt)
@@ -522,13 +563,14 @@ def datei_pfad(fid: str) -> Path | None:
     return None
 
 
-def anhang_speichern(tid: str | None, inhalt: bytes, name: str, mime: str, von: str) -> dict:
+def anhang_speichern(tid: str | None, inhalt: bytes, name: str, mime: str, von: str, at: float | None = None) -> dict:
     if len(inhalt) > settings.max_upload_mb * 1024 * 1024:
         raise ValueError(f'„{name}“ ist größer als {settings.max_upload_mb} MB')
     aid = neue_id('a')
-    fid = datei_speichern(inhalt, name, mime or 'application/octet-stream')
+    zeitpunkt = at or jetzt()
+    fid = datei_speichern(inhalt, name, mime or 'application/octet-stream', at=zeitpunkt)
     get_db().x('INSERT INTO attachments(id,ticket_id,file_id,name,mime,size,uploaded_by,at) VALUES(?,?,?,?,?,?,?,?)',
-               (aid, tid, fid, name, mime or 'application/octet-stream', len(inhalt), von, jetzt()))
+               (aid, tid, fid, name, mime or 'application/octet-stream', len(inhalt), von, zeitpunkt))
     return anhang(aid)
 
 
