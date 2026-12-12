@@ -111,3 +111,22 @@ def test_alte_dateien_ohne_unterordner(umgebung):
     assert store.datei_pfad('abc123') == store.dateien_ordner() / '2025/01/01/abc123'
     m0007_dateien_nach_datum.up(umgebung.conn)  # nochmal: nichts zu tun
     assert store.datei_pfad('abc123').read_bytes() == b'alt'
+
+
+def test_absender_arten_im_verlauf(umgebung, monkeypatch):
+    """Farbe im Verlauf nach Absender: HV über Adresse/Domain, GU über Domain oder Namen, Vorstand, Hausmeisterei."""
+    from meldesystem import config
+    monkeypatch.setattr(config.settings, 'hv_domains', ['verwaltung.example'])
+    monkeypatch.setattr(config.settings, 'gu_domains', ['bau.example'])
+    monkeypatch.setattr(config.settings, 'gu_namen', ['arge', 'sedlak'])
+    t = store.meldung_anlegen(_p('mira'), 'Heizung kalt', 'Heizkörper kalt', 'Wohnung')
+    for von, wer in [('Frau Lagler <lagler@verwaltung.example>', 'Hausverwaltung'), ('bauleitung@bau.example', 'Bauleitung'),
+                     ('Filip <filip@firma.example>', 'ARGE Schanze C'), ('Vorstand <vorstand@treibhaus.example>', 'Treibhaus Donaufeld Vorstand'),
+                     ('Treibhaus Hausmeisterei <hausmeisterei@treibhaus.example>', 'Hausmeisterei Treibhaus Donaufeld'), ('x@irgendwo.example', 'Jemand'), ('Technische Hausverwaltung <technik@anders.example>', 'Technische Hausverwaltung')]:
+        did = store.dokument_anlegen('email', von, 'hausmeisterei@treibhaus.example', 'Betreff', 'Text', [t['id']], senden=False, eingang=True)
+        store.eintrag(t['id'], wer, 'system', 'Email (Altbestand)', did)
+    store.eintrag(t['id'], 'Jonas Muster (Hausmeisterei)', 'hm', 'Nachricht gesendet.')
+    store.eintrag(t['id'], 'Meldesystem', 'system', 'Notiz ohne Email.')
+    arten = store.absender_arten(store.verlauf(t['id']))
+    assert arten[-9:] == ['hv', 'gu', 'gu', 'vorstand', 'hm', 'system', 'hv', 'hm', 'system']
+    assert arten[0] == 'mieter'

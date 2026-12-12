@@ -5,6 +5,7 @@ Jede Änderung erhöht die Versionsnummer, damit offene Seiten sich aktualisiere
 import re
 import uuid
 from datetime import datetime
+from email.utils import parseaddr
 from pathlib import Path
 from typing import Iterable
 
@@ -391,6 +392,37 @@ def eintrag(tid: str, wer: str, art: str, text: str, dok: str | None = None, at:
 
 def verlauf(tid: str) -> list[dict]:
     return get_db().q('SELECT * FROM events WHERE ticket_id=? ORDER BY at, id', (tid,))
+
+
+def absender_arten(eintraege: list[dict]) -> list[str]:
+    """Wer hinter jedem Verlaufseintrag steht, für die Farbe im Verlauf: hm, hv, gu, vorstand, mieter oder system.
+    Bei Emails zählt der Absender (Adresse, Domain, Name), sonst die Art des Eintrags."""
+    ids = [e['document_id'] for e in eintraege if e.get('document_id')]
+    docs = {d['id']: d for d in get_db().q(f'SELECT id, sender FROM documents WHERE id IN ({",".join("?" * len(ids))})', ids)} if ids else {}
+    arten = []
+    for e in eintraege:
+        d = docs.get(e.get('document_id'))
+        adresse = parseaddr(d['sender'])[1].lower() if d else ''
+        domain = adresse.rsplit('@', 1)[-1] if '@' in adresse else ''
+        name = f'{e["who"]} {d["sender"] if d else ""}'.lower()
+        if e['kind'] in ('hv', 'mieter'):
+            art = e['kind']
+        elif e['kind'] == 'hm':
+            art = 'hm'
+        elif not d:
+            art = 'system'
+        elif (adresse and (adresse in settings.hv_addresses or domain in settings.hv_domains)) or 'hausverwaltung' in name:
+            art = 'hv'
+        elif (domain and domain in settings.gu_domains) or any(n in name for n in settings.gu_namen):
+            art = 'gu'
+        elif 'vorstand' in name:
+            art = 'vorstand'
+        elif 'hausmeisterei' in name or adresse == settings.mail_from.lower():
+            art = 'hm'
+        else:
+            art = 'system'
+        arten.append(art)
+    return arten
 
 
 def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Sonstiges', dringlichkeit: int = 2, kontakt: list[str] | None = None,

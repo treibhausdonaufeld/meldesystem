@@ -13,6 +13,8 @@ from .mieter import dringlichkeit_wahl, kontakt_wahl, ort_auswahl, zusatz_auswah
 
 ART_TEXT = {'mieter': 'Meldende Person', 'hm': 'Hausmeisterei', 'hv': 'Hausverwaltung', 'system': 'System'}
 ART_ICON = {'mieter': 'person', 'hm': 'handyman', 'hv': 'apartment', 'system': 'settings'}
+# Farbe und Marke je Absender im Verlauf (store.absender_arten)
+VON_TEXT = {'hm': 'Hausmeisterei', 'hv': 'Hausverwaltung', 'gu': 'Baufirma (GU)', 'vorstand': 'Vorstand', 'mieter': 'Meldende Person', 'system': ''}
 
 
 def dokument_dialog(did: str) -> None:
@@ -39,18 +41,26 @@ def _esc(s: str) -> str:
 
 
 def verlauf_anzeigen(t: dict, hm: bool, plus=None) -> None:
-    """Zeitleiste wie im Prototyp; oben der Knopf „Nächste Aktion“."""
+    """Zeitleiste wie im Prototyp; oben der Knopf „Nächste Aktion“. Jeder Vorgang steht in einem eigenen Rahmen,
+    gefärbt nach Absender: Hausmeisterei, Hausverwaltung, Baufirma (GU), Vorstand, meldende Person."""
+    eintraege = [e for e in reversed(store.verlauf(t['id']))
+                 if hm or not (e['kind'] == 'system' and e['text'].startswith(('Email von Hand', 'Antwort der Hausverwaltung automatisch')))]
+    arten = store.absender_arten(eintraege)
+    if hm and len(set(arten) - {'system'}) > 1:
+        with ui.row().classes('von-legende gap-1 q-mb-sm no-print'):
+            for art in [a for a in VON_TEXT if a in arten and VON_TEXT[a]]:
+                ui.label(VON_TEXT[art]).classes(f'von-marke von-{art}')
     with ui.element('ul').classes('timeline'):
         if plus:
             with ui.element('li').classes('plus-li no-print'):
                 plus()
-        for e in reversed(store.verlauf(t['id'])):
-            if not hm and e['kind'] == 'system' and e['text'].startswith(('Email von Hand', 'Antwort der Hausverwaltung automatisch')):
-                continue
+        for e, art in zip(eintraege, arten, strict=True):
             d = datetime.fromtimestamp(e['at'])
-            with ui.element('li').classes(e['kind']):
+            with ui.element('li').classes(f'{e["kind"]} von-{art}'), ui.element('div').classes('vorgang'):
                 with ui.element('div').classes('when'):
                     ui.html(f'<span class="tag"><b>{WOCHENTAGE[d.weekday()]}., {d:%d.%m.%Y}</b> {d:%H:%M} Uhr</span>', sanitize=False)
+                    if VON_TEXT[art]:
+                        ui.label(VON_TEXT[art]).classes(f'von-marke von-{art}')
                     ui.label(e['who']).classes('wer')
                 kontakt_text(e['text'], 'text')
                 if e['document_id'] and (hm or e['kind'] != 'hv'):

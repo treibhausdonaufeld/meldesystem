@@ -13,7 +13,7 @@ HELL = {
     # wie im Prototyp: Dringlichkeit 1/2/3, Stand, NEU-Marke, Ort
     'd1': '#d1453b', 'd1-bg': '#fde4e1', 'd1-tx': '#8f2317', 'd2': '#e09b1a', 'd2-bg': '#fdefd2', 'd2-tx': '#7a4800',
     'd3': '#4a90c2', 'd3-bg': '#e2eef7', 'd3-tx': '#0b4f75', 'ok': '#5d7a10', 'ok-tx': '#2f4410', 'neutral-bg': '#ebe7de', 'neutral-tx': '#4f4a40',
-    'neu': '#d6246e', 'ort': '#b4570a', 'nav-solid': '#efeaf2', 'soft': '#f4f1ea', 'hover': '#efeadf',
+    'neu': '#d6246e', 'ort': '#b4570a', 'vs': '#1f7a74', 'nav-solid': '#efeaf2', 'soft': '#f4f1ea', 'hover': '#efeadf',
     'wall': 'linear-gradient(118deg, #3a2262 0%, #4a2c7a 38%, #4f5a1c 78%, #5d7a10 100%)',
     'erfolg-bg': 'linear-gradient(135deg, #4a620c, #6f8f1a)',
     'shadow': '0 1px 2px rgba(30,28,25,.06), 0 2px 8px rgba(30,28,25,.05)', 'shadow-up': '0 6px 18px rgba(30,28,25,.12)',
@@ -26,7 +26,7 @@ DUNKEL = {
     'err-bg': '#3a1a15', 'ok-bg': '#26301a',
     'd1': '#f07a6a', 'd1-bg': '#3e1c17', 'd1-tx': '#ffb8ad', 'd2': '#f2b544', 'd2-bg': '#3a2c0c', 'd2-tx': '#ffd98a',
     'd3': '#6fb0e0', 'd3-bg': '#13293a', 'd3-tx': '#a9d4f5', 'ok': '#a9c46a', 'ok-tx': '#dde7c0', 'neutral-bg': '#2e2b26', 'neutral-tx': '#d4cec2',
-    'neu': '#ff5c9a', 'ort': '#f0a050', 'nav-solid': '#1f1a26', 'soft': '#1a1915', 'hover': '#2a2722',
+    'neu': '#ff5c9a', 'ort': '#f0a050', 'vs': '#5cc8bf', 'nav-solid': '#1f1a26', 'soft': '#1a1915', 'hover': '#2a2722',
     'wall': 'linear-gradient(118deg, #241933 0%, #33284a 45%, #26350f 100%)',
     'erfolg-bg': 'linear-gradient(135deg, #2f400a, #46600f)',
     'shadow': '0 1px 2px rgba(0,0,0,.35)', 'shadow-up': '0 8px 22px rgba(0,0,0,.45)',
@@ -295,6 +295,23 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 .timeline .when .tag {{ background: var(--neutral-bg); border-radius: 8px; padding: 1px 8px; }}
 .timeline .wer {{ color: var(--muted); }}
 .timeline .text {{ white-space: pre-wrap; }}
+/* Jeder Vorgang im eigenen Rahmen, Farbe nach Absender */
+.timeline li > .vorgang {{ border: 1px solid var(--line); border-left: 5px solid var(--line-strong); border-radius: 10px; padding: 8px 12px 10px; background: var(--surface); }}
+.timeline li:not(.plus-li)::before {{ top: 14px; }}
+.timeline li.von-hm > .vorgang {{ border-left-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--surface)); }}
+.timeline li.von-hv > .vorgang {{ border-left-color: var(--d2); background: color-mix(in srgb, var(--d2) 11%, var(--surface)); }}
+.timeline li.von-gu > .vorgang {{ border-left-color: var(--d3); background: color-mix(in srgb, var(--d3) 10%, var(--surface)); }}
+.timeline li.von-vorstand > .vorgang {{ border-left-color: var(--vs); background: color-mix(in srgb, var(--vs) 9%, var(--surface)); }}
+.timeline li.von-mieter > .vorgang {{ border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--surface)); }}
+.timeline li.von-system > .vorgang {{ border-style: dashed; border-left-style: solid; background: transparent; }}
+.timeline li.von-hm::before {{ background: var(--primary); }} .timeline li.von-hv::before {{ background: var(--d2); }}
+.timeline li.von-gu::before {{ background: var(--d3); }} .timeline li.von-vorstand::before {{ background: var(--vs); }} .timeline li.von-mieter::before {{ background: var(--ok); }}
+.von-marke {{ font-size: 12px; font-weight: 700; border-radius: 8px; padding: 1px 8px; white-space: nowrap; }}
+.von-marke.von-hm {{ background: color-mix(in srgb, var(--primary) 15%, var(--surface)); color: var(--primary); }}
+.von-marke.von-hv {{ background: var(--d2-bg); color: var(--d2-tx); }}
+.von-marke.von-gu {{ background: var(--d3-bg); color: var(--d3-tx); }}
+.von-marke.von-vorstand {{ background: color-mix(in srgb, var(--vs) 15%, var(--surface)); color: var(--vs); }}
+.von-marke.von-mieter {{ background: var(--ok-bg); color: var(--ok-tx); }}
 .wahlkarte {{ display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; cursor: pointer;
   background: var(--surface); transition: background .15s; width: 100%; }}
 .wahlkarte:hover {{ background: var(--hover); }}
