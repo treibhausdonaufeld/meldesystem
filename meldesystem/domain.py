@@ -96,3 +96,21 @@ def kb(n: int) -> str:
 def erfolg_spruch(tid: str) -> str:
     """Spruch fürs Erfolgsbanner, fest je Meldung (crc32 statt hash(): der ändert sich bei jedem Neustart)."""
     return ERFOLG_SPRUECHE[zlib.crc32(tid.encode()) % len(ERFOLG_SPRUECHE)]
+
+
+# Telefonnummern, Email-Adressen und Matrix-Namen in Verlaufstexten und Gesprächsprotokollen (per Klick kopierbar)
+KONTAKT_RE = re.compile(r'@[\w.=-]+:[\w-]+(?:\.[\w-]+)*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w-])(?:\+|0)\d[\d /()-]{5,}\d')
+
+
+def kontakt_teile(text: str) -> list[tuple[str, bool]]:
+    """Zerlegt einen Text in (Stück, ist_kontakt), damit Kontakte einzeln kopierbar angezeigt werden können."""
+    text = text or ''
+    teile, pos = [], 0
+    for m in KONTAKT_RE.finditer(text):
+        if m.start() > pos:
+            teile.append((text[pos:m.start()], False))
+        teile.append((m.group(), True))
+        pos = m.end()
+    if pos < len(text) or not teile:
+        teile.append((text[pos:], False))
+    return teile
