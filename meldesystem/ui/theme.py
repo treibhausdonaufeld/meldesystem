@@ -306,6 +306,10 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 .timeline li.von-system > .vorgang {{ border-style: dashed; border-left-style: solid; background: transparent; }}
 .timeline li.von-hm::before {{ background: var(--primary); }} .timeline li.von-hv::before {{ background: var(--d2); }}
 .timeline li.von-gu::before {{ background: var(--d3); }} .timeline li.von-vorstand::before {{ background: var(--vs); }} .timeline li.von-mieter::before {{ background: var(--ok); }}
+.timeline .q-btn.pille {{ background: var(--surface) !important; color: var(--ink) !important; border: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; padding: 1px 12px 1px 8px; min-height: 26px; }}
+.timeline .q-btn.pille .q-icon {{ font-size: 17px; margin-right: 6px; color: var(--link); }}
+.timeline .q-btn.pille:hover {{ border-color: var(--ink); }}
+.push-wahl .q-checkbox__label {{ font-weight: 600; line-height: 1.3; }}
 .von-marke {{ font-size: 12px; font-weight: 700; border-radius: 8px; padding: 1px 8px; white-space: nowrap; }}
 .von-marke.von-hm {{ background: color-mix(in srgb, var(--primary) 15%, var(--surface)); color: var(--primary); }}
 .von-marke.von-hv {{ background: var(--d2-bg); color: var(--d2-tx); }}

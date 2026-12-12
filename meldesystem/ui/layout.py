@@ -65,30 +65,42 @@ def _personenwahl(p: dict) -> None:
 
 
 def _push_karte(p: dict) -> None:
-    """Push bei „dringend“ über Matrix; Nachtruhe stellt jede Person der Hausmeisterei selbst ein."""
+    """Push bei „dringend“ über Matrix: jede Person der Hausmeisterei schaltet ihn selbst ein; erst dann gibt es die
+    Nachtruhe, und erst mit Nachtruhe die Uhrzeiten."""
     stunden = {h: f'{h:02d}:00' for h in range(24)}
     with ui.column().classes('nav-box gap-1 w-full'):
-        ui.label('Push bei „dringend“').classes('text-weight-bold')
+        def push_an(wert: bool):
+            store.push_setzen(p['id'], wert)
+            hinweis.refresh()
 
         def speichern(an=None, von=None, bis=None):
             x = store.person(p['id'])
             store.nachtruhe_setzen(p['id'], x['quiet_on'] if an is None else an, x['quiet_from'] if von is None else von, x['quiet_to'] if bis is None else bis)
             hinweis.refresh()
-        an = ui.checkbox('Nachtruhe', value=bool(p.get('quiet_on')), on_change=lambda e: speichern(an=e.value)).props('dense')
-        with ui.row().classes('items-center no-wrap gap-1'):
+        push = ui.checkbox('Benachrichtige mich bei dringenden Fällen per Pushnachricht', value=bool(p.get('push_on', 1)),
+                           on_change=lambda e: push_an(e.value)).props('dense').classes('push-wahl')
+        an = ui.checkbox('Nachtruhe', value=bool(p.get('quiet_on')), on_change=lambda e: speichern(an=e.value)).props('dense').classes('q-ml-md')
+        an.bind_visibility_from(push, 'value')
+        with ui.row().classes('items-center no-wrap gap-1 q-ml-md') as zeiten:
             ui.label('von').classes('text-xs')
-            von = ui.select({h: stunden[h] for h in [18, 19, 20, 21, 22, 23, 0]}, value=p.get('quiet_from', 22),
-                            on_change=lambda e: speichern(von=e.value)).props('dense outlined options-dense hide-dropdown-icon').style('width: 72px')
+            ui.select({h: stunden[h] for h in [18, 19, 20, 21, 22, 23, 0]}, value=p.get('quiet_from', 22),
+                      on_change=lambda e: speichern(von=e.value)).props('dense outlined options-dense hide-dropdown-icon').style('width: 72px')
             ui.label('bis').classes('text-xs')
-            bis = ui.select({h: stunden[h] for h in range(4, 12)}, value=p.get('quiet_to', 7),
-                            on_change=lambda e: speichern(bis=e.value)).props('dense outlined options-dense hide-dropdown-icon').style('width: 72px')
-        von.bind_enabled_from(an, 'value')
-        bis.bind_enabled_from(an, 'value')
+            ui.select({h: stunden[h] for h in range(4, 12)}, value=p.get('quiet_to', 7),
+                      on_change=lambda e: speichern(bis=e.value)).props('dense outlined options-dense hide-dropdown-icon').style('width: 72px')
+        zeiten.bind_visibility_from(push, 'value', backward=lambda v: bool(v and an.value))
+        zeiten.bind_visibility_from(an, 'value', backward=lambda v: bool(v and push.value))
 
         @ui.refreshable
         def hinweis():
             x = store.person(p['id'])
-            ui.label(f'Nachts kommt der Push erst um {x["quiet_to"]:02d}:00 Uhr.' if x['quiet_on'] else 'Dringende Meldungen kommen immer sofort.').classes('text-xs text-muted')
+            if not x.get('push_on', 1):
+                text = 'Du bekommst keine Pushnachrichten.'
+            elif x['quiet_on']:
+                text = f'Nachts kommt der Push erst um {x["quiet_to"]:02d}:00 Uhr.'
+            else:
+                text = 'Dringende Meldungen kommen immer sofort.'
+            ui.label(text).classes('text-xs text-muted')
         hinweis()
 
 

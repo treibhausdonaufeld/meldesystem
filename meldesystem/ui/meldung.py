@@ -64,7 +64,8 @@ def verlauf_anzeigen(t: dict, hm: bool, plus=None) -> None:
                     ui.label(e['who']).classes('wer')
                 kontakt_text(e['text'], 'text')
                 if e['document_id'] and (hm or e['kind'] != 'hv'):
-                    ui.link('✉️ Email/Nachricht ansehen', '#').classes('text-sm').on('click.prevent', lambda did=e['document_id']: dokument_dialog(did))
+                    ui.button('Email/Nachricht ansehen', icon='mail_outline', color=None, on_click=lambda did=e['document_id']: dokument_dialog(did)) \
+                        .props('unelevated rounded no-caps dense').classes('pille q-mt-xs')
 
 
 def anhaenge_anzeigen(t: dict) -> None:
@@ -388,7 +389,7 @@ def hm_ansicht(t: dict, p: dict) -> None:
                 with ui.row().classes('gap-2'):
                     ui.button(f'💬 An {store.melder(t)["vorname"]}', on_click=lambda: melder_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
                     ui.button('📨 An weitere', on_click=lambda: weitere_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
-                    ui.button('📞 Gespräch', on_click=lambda: gespraech_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
+                    ui.button('📞 Gesprächsprotokoll erstellen', on_click=lambda: gespraech_dialog(t, p)).props('unelevated no-caps dense').classes('knopf q-px-md')
             massnahmen_karte(t, p)
             followup_karte(t, p)
             weitere_angaben_karte(t, p)

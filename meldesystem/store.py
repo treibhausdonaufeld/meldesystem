@@ -554,10 +554,20 @@ def nachtruhe_setzen(pid: str, an: bool, von: int, bis: int) -> None:
         bump()
 
 
+def push_setzen(pid: str, an: bool) -> None:
+    """Push bei „dringend“ für diese Person ein- oder ausschalten."""
+    with get_db().tx():
+        person_aendern(pid, push_on=int(an))
+        bump()
+
+
 def push_dringend(t: dict) -> None:
-    """Jede Person der Hausmeisterei bekommt eine Matrix-Nachricht; in ihrer Nachtruhe erst an deren Ende."""
-    hm = hausmeisterei()
-    if not hm or not t:
+    """Jede Person der Hausmeisterei, die Push eingeschaltet hat, bekommt eine Matrix-Nachricht; in ihrer Nachtruhe erst an deren Ende."""
+    if not t or not hausmeisterei():
+        return
+    hm = [p for p in hausmeisterei() if p.get('push_on', 1)]
+    if not hm:
+        eintrag(t['id'], 'Meldesystem', 'system', 'Dringend: kein Push, niemand aus der Hausmeisterei hat Pushnachrichten eingeschaltet.')
         return
     w = melder(t)
     ort = t['room'] + (f', Top {w["top"]}' if ist_top_ort(t['room']) and w.get('top') else '')

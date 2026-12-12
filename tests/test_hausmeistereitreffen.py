@@ -88,6 +88,20 @@ def test_push_bei_dringend_mit_nachtruhe(umgebung, monkeypatch):
     assert store.get_db().wert("SELECT status FROM outbox o JOIN documents d ON d.id=o.document_id WHERE d.kind='push' AND d.recipient_id='lea'") == 'offen'
 
 
+
+def test_push_nur_fuer_wer_ihn_eingeschaltet_hat(umgebung):
+    store.person_anlegen({'id': 'lea', 'name': 'Lea Test', 'matrix': '@lea:x'})
+    umgebung.x("INSERT INTO memberships(person_id, group_name, role) VALUES('lea','Hausmeisterei','member')")
+    assert store.person('lea')['push_on'] == 1  # Voreinstellung: an
+    store.push_setzen('lea', False)
+    store.meldung_anlegen(_p('mira'), 'Wasserrohrbruch', 'Es spritzt', 'Wohnung', 1)
+    assert [r['recipient_id'] for r in store.get_db().q("SELECT recipient_id FROM documents WHERE kind='push'")] == ['jonas']
+    store.push_setzen('jonas', False)
+    t = store.meldung_anlegen(_p('mira'), 'Noch ein Rohr', 'Es spritzt wieder', 'Wohnung', 1)
+    assert store.get_db().wert("SELECT COUNT(*) FROM documents WHERE kind='push'") == 1
+    assert any(e['text'].startswith('Dringend: kein Push') for e in store.verlauf(t['id']))
+
+
 def test_zusaetzliche_kontaktperson(umgebung):
     t = store.meldung_anlegen(_p('mira'), 'Klingel', ort='Wohnung', zusatz=['aylin'])
     assert t['zusatz'] == ['aylin']
