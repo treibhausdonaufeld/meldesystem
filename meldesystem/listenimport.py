@@ -215,6 +215,9 @@ def zeile_uebernehmen(row: dict, lauf: Lauf) -> dict:
         t = store.meldung(tid) if tid else None
         if not t:
             raise ValueError(f'Meldung {row.get("meldung")!r} nicht gefunden')
+        if t['source'] == 'liste':
+            # nur an Meldungen anhängen, die es vorher schon gab, nie an eine aus einem Listen-Import
+            raise ValueError(f'Meldung {t["id"]} stammt selbst aus einem Listen-Import')
         oeffnen = row.get('wieder_oeffnen', '').lower() in JA and t['status'] == 'erledigt'
         if lauf.apply:
             kopf = f'Aus dem Altbestand ergänzt (Liste Nr. {nr}): {titel}' + (f'\n{beschreibung}' if beschreibung and beschreibung != titel else '')
@@ -283,6 +286,8 @@ def importieren(*, plan: str | Path, fotos: str | Path | None = None, apply: boo
                 mit_pruefhinweis: bool = False, nachfrage_tage: int | None = 14, backup: bool = True,
                 report: str | Path | None = None, debug: bool = False) -> dict:
     zeilen = plan_lesen(plan)
+    # Zuordnungen zuerst, solange nur die schon vorhandenen Meldungen da sind
+    zeilen.sort(key=lambda r: AKTIONEN.get(r.get('aktion', '').strip().lower()) != 'zuordnen')
     get_db()
     lauf = Lauf(kennung=kennung, apply=apply, fotos=fotos_finden(fotos), mit_pruefhinweis=mit_pruefhinweis,
                 nachfrage_tage=nachfrage_tage, raeume={r['name'].lower(): r['name'] for r in store.raeume(False)})

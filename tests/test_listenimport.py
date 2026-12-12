@@ -119,3 +119,15 @@ def test_zuordnen_und_wieder_oeffnen(umgebung, tmp_path):
     assert any(x.startswith('Aus dem Altbestand ergänzt (Liste Nr. 178): Heizung und Kühlung') for x in texte)
     assert 'Meldung beim Altbestand-Import wieder geöffnet.' in texte
     assert _anzahl('outbox') == 0
+
+
+def test_zuordnen_nie_an_meldungen_aus_dem_listenimport(umgebung, tmp_path):
+    listenimport.importieren(plan=_plan(tmp_path / 'a.csv', ZEILEN[:1]), apply=True, backup=False)
+    neu = _ticket('1')['id']
+    # Zuordnung steht in der Liste hinter einer neuen Meldung, wird aber vorher abgearbeitet
+    plan = _plan(tmp_path / 'b.csv', [{'nr': '7', 'titel': 'Neu', 'stand': 'offen'},
+                                       {'nr': '8', 'aktion': 'zuordnen', 'meldung': neu, 'titel': 'Ergänzung'}])
+    z = listenimport.importieren(plan=plan, apply=True, backup=False)
+    assert (z['neu'], z['zugeordnet'], z['fehler']) == (1, 0, 1)
+    assert 'stammt selbst aus einem Listen-Import' in Path(z['bericht']).read_text(encoding='utf-8-sig')
+    assert Path(z['bericht']).read_text(encoding='utf-8-sig').splitlines()[1].startswith('8;')
