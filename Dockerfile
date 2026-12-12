@@ -2,7 +2,7 @@
 FROM python:3.15-slim
 
 # uv für Installation und Start aus dem offiziellen Image übernehmen
-COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /uvx /bin/
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
