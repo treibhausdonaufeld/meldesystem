@@ -6,7 +6,7 @@ from nicegui import ui
 
 from .. import org, store
 from ..config import settings
-from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, GW_ENDE, STATUS, datum, jetzt, tage_text, zeit
+from ..domain import DRINGLICHKEIT, GEWERKE, GW_ENDE, STATUS, datum, erfolg_spruch, jetzt, tage_text, zeit
 from .layout import drucken, konfetti, leer, live, seite, titel
 from .meldung import dokument_dialog, hv_dialog
 from .mieter import ort_text, tickets
@@ -66,7 +66,7 @@ def erfolg_banner(p: dict) -> None:
                 ui.label(ort_text(t)).classes('text-weight-bold text-sm')
             ui.element('span').classes('trenner')
             with ui.column().classes('gap-0 col'):
-                ui.label(f'🎉 {ERFOLG_SPRUECHE[hash(t["id"]) % len(ERFOLG_SPRUECHE)]}').classes('text-weight-bold text-subtitle1')
+                ui.label(f'🎉 {erfolg_spruch(t["id"])}').classes('text-weight-bold text-subtitle1')
                 ui.label(f'{(wer or {}).get("name", "?")} hat abgeschlossen · {t["title"]}{": " + t["closed_note"] if t["closed_note"] else ""}').classes('text-sm ellipsis-2-lines')
             ui.button(icon='close', on_click=lambda tid=t['id']: (store.erfolg_wegklicken(tid, p['id']), banner.refresh())
                       ).props('flat round dense color=white size=sm aria-label="Ausblenden"')

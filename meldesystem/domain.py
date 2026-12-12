@@ -1,5 +1,6 @@
 """Feste Begriffe und kleine Helfer, die überall gebraucht werden."""
 import re
+import zlib
 import time
 from datetime import datetime
 
@@ -90,3 +91,8 @@ def tage_text(n: int) -> str:
 
 def kb(n: int) -> str:
     return f'{n / 1048576:.1f} MB' if n > 1048576 else f'{max(1, round(n / 1024))} KB'
+
+
+def erfolg_spruch(tid: str) -> str:
+    """Spruch fürs Erfolgsbanner, fest je Meldung (crc32 statt hash(): der ändert sich bei jedem Neustart)."""
+    return ERFOLG_SPRUECHE[zlib.crc32(tid.encode()) % len(ERFOLG_SPRUECHE)]

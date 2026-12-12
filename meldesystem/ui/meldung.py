@@ -7,7 +7,7 @@ from nicegui import app, ui
 
 from .. import store, texts
 from ..config import settings
-from ..domain import DRINGLICHKEIT, ERFOLG_SPRUECHE, GEWERKE, KONTAKT, STATUS, WOCHENTAGE, datum, kb, reihe, vorname, zeit
+from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, STATUS, WOCHENTAGE, datum, erfolg_spruch, kb, reihe, vorname, zeit
 from .layout import drucken, dringlichkeit_chip, sofort, gw_chip, konfetti, leer, live, pill, seite, stand_chip
 from .mieter import dringlichkeit_wahl, kontakt_wahl, ort_auswahl, zusatz_auswahl
 
@@ -147,7 +147,7 @@ def details_karte(t: dict, hm: bool, p: dict, bearbeiten=None) -> None:
                 feld('Nummer der HV', lambda: kopieren(t['hv_nr']))
         if t['status'] == 'erledigt' and t['closed_at']:
             wer = store.person(t['closed_by']) if t['closed_by'] else None
-            ui.label(f'🎉 {ERFOLG_SPRUECHE[hash(t["id"]) % len(ERFOLG_SPRUECHE)]}! Abgeschlossen{" von " + wer["name"] if wer else ""} am {datum(t["closed_at"])}'
+            ui.label(f'🎉 {erfolg_spruch(t["id"])}! Abgeschlossen{" von " + wer["name"] if wer else ""} am {datum(t["closed_at"])}'
                      f'{": " + t["closed_note"] if t["closed_note"] else ""}').classes('erfolg q-pa-sm q-mt-md')
 
 
