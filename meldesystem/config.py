@@ -48,7 +48,7 @@ class Settings:
         self.backup_keep = _int('BACKUP_KEEP', 10)  # Sicherungen vor Migrationen
 
         # Anmeldung über authentik (OpenID Connect)
-        self.auth_enabled = _bool('AUTH_ENABLED', False)
+        self.auth_enabled = _bool('AUTH_ENABLED', True)  # Probebetrieb ohne Anmeldung nur ausdrücklich mit AUTH_ENABLED=false
         self.oidc_issuer = e('OIDC_ISSUER', 'https://auth.treibhausdonaufeld.at/application/o/meldesystem/').rstrip('/') + '/'
         self.oidc_client_id = e('OIDC_CLIENT_ID', '')
         self.oidc_client_secret = e('OIDC_CLIENT_SECRET', '')
@@ -89,7 +89,7 @@ class Settings:
         self.hv_domains = [d.lower().lstrip('@') for d in _list('HV_DOMAINS')]
         # Generalunternehmer und Baufirmen: Absender-Domains und Namensteile, für die Farbe im Verlauf
         self.gu_domains = [d.lower().lstrip('@') for d in _list('GU_DOMAINS')]
-        self.gu_namen = [n.lower() for n in _list('GU_NAMEN', 'ARGE,Schanze,Sedlak')]
+        self.gu_namen = [n.lower() for n in _list('GU_NAMEN')]
         self.mail_inbound_known_only = _bool('MAIL_INBOUND_KNOWN_ONLY', True)
         self.inbound_token = e('INBOUND_TOKEN', '')
 

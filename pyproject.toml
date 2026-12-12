@@ -3,6 +3,8 @@ name = "meldesystem"
 version = "0.1.0"
 description = "Internes Meldesystem Treibhaus Donaufeld"
 readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.15"
 dependencies = [
     "nicegui>=4.1.0",

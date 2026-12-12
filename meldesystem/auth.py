@@ -1,8 +1,10 @@
 """Anmeldung über authentik (OpenID Connect) und die aktuelle Person.
 
-AUTH_ENABLED=true: /auth/login leitet zu authentik, /auth/callback ordnet die Person einem Mitglied aus den
-Organisationsdaten zu (authentik-Name, Nextcloud-Benutzername oder Email) und merkt sie in der Sitzung.
-Ohne Anmeldung (nur zum Ausprobieren): Die Person ist in der Seite wählbar."""
+AUTH_ENABLED=true (Voreinstellung): /auth/login leitet zu authentik, /auth/callback ordnet die Person über den
+Benutzernamen einem Mitglied aus den Organisationsdaten zu (authentik-Name oder Nextcloud-Benutzername) und merkt sie
+in der Sitzung. Bewusst nicht über die Email: die ist in authentik nicht unbedingt bestätigt und könnte sonst das Konto
+eines anderen Mitglieds übernehmen.
+Ohne Anmeldung (AUTH_ENABLED=false, nur zum Ausprobieren): Die Person ist in der Seite wählbar."""
 import logging
 from urllib.parse import urlencode
 
@@ -32,21 +34,21 @@ def einrichten() -> None:
 
 
 def person_zur_anmeldung(info: dict) -> dict:
-    """Ordnet die angemeldete Person einem Mitglied zu; unbekannte Personen werden angelegt (ohne Rechte der Hausmeisterei)."""
+    """Ordnet die angemeldete Person über den Benutzernamen einem Mitglied zu; unbekannte Personen werden angelegt
+    (ohne Rechte der Hausmeisterei). Die Email aus authentik wird nur übernommen, nie zum Zuordnen benutzt."""
     name = info.get('preferred_username') or info.get('nickname') or info.get('sub')
+    if not name:
+        raise ValueError('authentik liefert keinen Benutzernamen')
     mail = (info.get('email') or '').lower()
-    db_p = None
-    if name:
-        from .db import get_db
-        db_p = get_db().one('SELECT * FROM persons WHERE (authentik=? OR id=?) ORDER BY active DESC', (name, name))
-    p = db_p or (store.person_nach_email(mail) if mail else None)
+    from .db import get_db
+    p = get_db().one('SELECT * FROM persons WHERE (authentik=? OR id=?) ORDER BY active DESC', (name, name))
     hm_claim = int(bool(set(info.get('groups') or []) & set(settings.hausmeisterei_groups)))
     if not p:
         p = store.person_anlegen({'id': name, 'name': info.get('name') or name, 'authentik': name, 'email': mail, 'source': 'login'})
     felder = {'hm_claim': hm_claim, 'last_login': jetzt()}
     if mail and not p['email']:
         felder['email'] = mail
-    if not p['authentik'] and name:
+    if not p['authentik']:
         felder['authentik'] = name
     store.person_aendern(p['id'], **felder)
     return store.person(p['id'])
