@@ -90,12 +90,14 @@ Benutzerdaten, HTTP-Anfrageinhalte oder lokalen Variablen an Sentry gesendet.
 ## Automatische Abhängigkeits-Updates (Renovate)
 
 Renovate läuft täglich über `.github/workflows/renovate.yml` und pflegt `uv.lock` (Lockfile-Pflege mit
-`uv lock --upgrade`) sowie GitHub Actions und Docker-Images. Sobald eine neue Paketversion verfügbar ist, entsteht ein
-Pull Request. Gibt es noch keinen, wird er beim nächsten Lauf angelegt.
+`uv lock --upgrade`) sowie GitHub Actions und Docker-Images. Alle anstehenden Updates landen gesammelt in **einem**
+Pull Request (Branch `renovate/alle-abhaengigkeiten`); darin wird auch `uv.lock` mit `uv lock --upgrade` aufgefrischt.
+Neue Versionen kommen beim nächsten Lauf in denselben PR.
 
 Renovate-PRs sind zunächst **Entwürfe**. Der Workflow `Tests und Docker-Image` prüft Tests und Image-Build; erst wenn
 beides grün ist, wird der PR automatisch als bereit markiert. Schlägt ein späterer Lauf fehl, wird er wieder zum
-Entwurf. Automatisches Mergen ist ausgeschaltet.
+Entwurf. Den Entwurfsstatus ändert der Workflow mit `RENOVATE_TOKEN`, weil `GITHUB_TOKEN` das nicht darf.
+Automatisches Mergen ist ausgeschaltet.
 
 Voraussetzung ist das Repository-Secret `RENOVATE_TOKEN`: ein klassischer Personal Access Token mit den Scopes
 `repo` und `workflow`. Der Workflow lässt sich zusätzlich manuell über „Actions → Renovate → Run workflow“ starten.

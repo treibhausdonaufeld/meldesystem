@@ -66,7 +66,9 @@ jobs:
     steps:
       - name: Pull Request als bereit markieren
         env:
-          GH_TOKEN: ${{ github.token }}
+          # GITHUB_TOKEN darf Entwurfsstatus nicht ändern („Resource not accessible by
+          # integration“), deshalb der PAT, mit dem Renovate auch die PRs anlegt.
+          GH_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
         run: gh pr ready "$PR" --repo "${{ github.repository }}"
 
@@ -83,7 +85,7 @@ jobs:
     steps:
       - name: Pull Request als Entwurf markieren
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
           PR_ID: ${{ github.event.pull_request.node_id }}
         run: |
           # shellcheck disable=SC2016
