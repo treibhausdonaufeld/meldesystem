@@ -26,7 +26,7 @@ def ort(t: dict) -> str:
 
 
 def gruss_hv(absender: str, v: int) -> str:
-    return f'{"Vielen Dank für Ihre Unterstützung und freundliche Grüße" if v == 1 else "Mit freundlichen Grüßen"}\n{absender}\nHausmeisterei Treibhaus Donaufeld'
+    return f'{"Vielen Dank für Ihre Unterstützung und freundliche Grüße" if v == 1 else "Freundliche Grüße"}\n{absender}\nHausmeisterei Treibhaus Donaufeld'
 
 
 def letzte_hv(tid: str) -> str:
@@ -149,6 +149,13 @@ def zusatz_info(t: dict, an: dict, von: str) -> str:
     return (f'Hallo {vorname(an["name"])},\n\n{von} hat eine Meldung erstellt und Dich als zusätzliche Kontaktperson angegeben:\n\n'
             f'{t["id"]}: {t["title"]}\nOrt: {ort(t)}\n\nDu bekommst alle weiteren Nachrichten dazu und siehst die Meldung unter „Meine Meldungen“:\n'
             f'{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
+def ansprech_info(t: dict, an: dict, von: str) -> str:
+    """Nachricht an eine Person aus dem Haus, die die Hausmeisterei als Ansprechperson für HV und Firmen einträgt."""
+    return (f'Hallo {vorname(an["name"])},\n\nwir haben Dich als Ansprechperson für diese Meldung eingetragen:\n\n'
+            f'{t["id"]}: {t["title"]}\nOrt: {ort(t)}\n\nHausverwaltung und Firmen melden sich wegen Terminen bei Dir. Du bekommst alle weiteren '
+            f'Nachrichten dazu und siehst die Meldung unter „Meine Meldungen“:\n{link(t["id"])}\n\nLiebe Grüße\n{vorname(von)} (Hausmeisterei)')
 
 
 def info_nach_hv(absender: str) -> str:

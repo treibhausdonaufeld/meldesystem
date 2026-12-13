@@ -9,7 +9,7 @@ HELL = {
     'field': '#7a7262', 'ink': '#1e1c19', 'muted': '#5f5a50', 'primary': '#4a2c7a', 'primary-hover': '#3a2262', 'on-primary': '#ffffff',
     'primary-text': '#2f4410', 'link': '#5d7a10', 'icon': '#5d7a10', 'leaf': '#5d7a10', 'band': '#5d7a10', 'band-2': '#4a620c', 'on-band': '#ffffff',
     'footer': '#1e1c19', 'on-footer': '#cfc9bc', 'todo-bg': '#fff0b3', 'todo-ink': '#5e4300', 'err': '#a3261b', 'err-text': '#8a2e1f',
-    'err-bg': '#fcedea', 'ok-bg': '#e8efd6',
+    'err-bg': '#fcedea', 'ok-bg': '#e8efd6', 'on-ok': '#ffffff', 'on-err': '#ffffff', 'on-warn': '#ffffff', 'on-d2': '#2b1a00', 'on-neu': '#ffffff',
     # wie im Prototyp: Dringlichkeit 1/2/3, Stand, NEU-Marke, Ort
     'd1': '#d1453b', 'd1-bg': '#fde4e1', 'd1-tx': '#8f2317', 'd2': '#e09b1a', 'd2-bg': '#fdefd2', 'd2-tx': '#7a4800',
     'd3': '#4a90c2', 'd3-bg': '#e2eef7', 'd3-tx': '#0b4f75', 'ok': '#5d7a10', 'ok-tx': '#2f4410', 'neutral-bg': '#ebe7de', 'neutral-tx': '#4f4a40',
@@ -23,7 +23,7 @@ DUNKEL = {
     'field': '#9a9282', 'ink': '#f1eee6', 'muted': '#bdb6a8', 'primary': '#b7a2dc', 'primary-hover': '#cdbfe6', 'on-primary': '#1a1320',
     'primary-text': '#dde7c0', 'link': '#b9d27a', 'icon': '#a9c46a', 'leaf': '#a9c46a', 'band': '#1e2a0e', 'band-2': '#18220a', 'on-band': '#f1eee6',
     'footer': '#0e0d0b', 'on-footer': '#bdb6a8', 'todo-bg': '#4a3c0a', 'todo-ink': '#ffe38a', 'err': '#f07a6a', 'err-text': '#ff9e90',
-    'err-bg': '#3a1a15', 'ok-bg': '#26301a',
+    'err-bg': '#3a1a15', 'ok-bg': '#26301a', 'on-ok': '#17210a', 'on-err': '#2a0a06', 'on-warn': '#2b1a00', 'on-d2': '#2b1a00', 'on-neu': '#2b0716',
     'd1': '#f07a6a', 'd1-bg': '#3e1c17', 'd1-tx': '#ffb8ad', 'd2': '#f2b544', 'd2-bg': '#3a2c0c', 'd2-tx': '#ffd98a',
     'd3': '#6fb0e0', 'd3-bg': '#13293a', 'd3-tx': '#a9d4f5', 'ok': '#a9c46a', 'ok-tx': '#dde7c0', 'neutral-bg': '#2e2b26', 'neutral-tx': '#d4cec2',
     'neu': '#ff5c9a', 'ort': '#f0a050', 'vs': '#5cc8bf', 'nav-solid': '#1f1a26', 'soft': '#1a1915', 'hover': '#2a2722',
@@ -120,8 +120,10 @@ body {{ font-size: 16px; }}
 .nav-item.on {{ background: var(--surface); font-weight: 700; box-shadow: var(--shadow); }}
 .nav-item .nav-text {{ flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 .count {{ background: var(--neutral-bg); color: var(--neutral-tx); border-radius: 100px; padding: 1px 9px; font-size: 13.5px; font-weight: 700; }}
-.count.alert {{ background: var(--d1); color: #fff; }}
-.count.neu {{ background: var(--neu); color: #fff; }}
+.count.alert {{ background: var(--d1); color: var(--on-err); }}
+.count.wieder {{ background: var(--d2); color: var(--on-d2); }}
+.counts {{ display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }}
+.count.neu {{ background: var(--neu); color: var(--on-neu); }}
 .neu-knopf {{ display: block; text-align: center; background: var(--primary); color: var(--on-primary); border-radius: 100px; padding: 12px; font-weight: 800;
   font-size: 17px; text-decoration: none; margin-bottom: 8px; box-shadow: var(--shadow); transition: transform .12s, filter .15s; }}
 .neu-knopf:hover {{ transform: translateY(-1px); filter: brightness(1.08); }}
@@ -142,7 +144,7 @@ h1.seitentitel {{ font-size: 28px; line-height: 1.15; margin: 0 0 4px; font-weig
 .s-erledigt {{ background: var(--ok-bg); color: var(--ok-tx); }}
 .pill.gw {{ background: color-mix(in srgb, var(--primary) 16%, var(--surface)); color: var(--primary); }}
 .pill.nr {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--neutral-bg); color: var(--neutral-tx); }}
-.pill.neu-pill {{ background: var(--neu); color: #fff; }}
+.pill.neu-pill {{ background: var(--neu); color: var(--on-neu); }}
 .pill.klickbar {{ cursor: pointer; }} .pill.klickbar:hover {{ filter: brightness(.96); }}
 .karte, .q-card {{ background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }}
 .karte {{ padding: 18px; width: 100%; }}
@@ -177,7 +179,7 @@ h1.seitentitel {{ font-size: 28px; line-height: 1.15; margin: 0 0 4px; font-weig
   transition: background .15s, transform .12s; }}
 .chip:hover {{ background: var(--hover); }} .chip:active {{ transform: scale(.95); }}
 .pillbar.gruppieren .chip.on {{ background: var(--primary); color: var(--on-primary); border-color: transparent; font-weight: 700; }}
-.pillbar.sortieren .chip.on, .chip.on {{ background: var(--leaf); color: var(--on-band); border-color: transparent; font-weight: 700; }}
+.pillbar.sortieren .chip.on, .chip.on {{ background: var(--leaf); color: var(--on-ok); border-color: transparent; font-weight: 700; }}
 .gruppe {{ margin-bottom: 10px; width: 100%; }}
 .gruppe > summary {{ display: flex; align-items: center; gap: 10px; padding: 8px 4px; cursor: pointer; list-style: none; font-weight: 800; font-size: 17.5px; }}
 .gruppe > summary::-webkit-details-marker {{ display: none; }}
@@ -201,8 +203,19 @@ h1.seitentitel {{ font-size: 28px; line-height: 1.15; margin: 0 0 4px; font-weig
 a.ticket-titel {{ color: var(--ink); text-decoration: none; }} a.ticket-titel:hover {{ text-decoration: underline; }}
 .ticket-meta {{ font-size: 14px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -.01em; }}
 .ticket-pills {{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: none; max-width: 46%; }}
-.neu-marke {{ position: absolute; top: -10px; left: -10px; z-index: 2; padding: 3px 10px; border-radius: 9px; background: var(--neu); color: #fff; font-size: 13px;
+.neu-marke {{ position: absolute; top: -10px; left: -10px; z-index: 2; padding: 3px 10px; border-radius: 9px; background: var(--neu); color: var(--on-neu); font-size: 13px;
   font-weight: 900; letter-spacing: 1px; transform: rotate(-8deg); box-shadow: 0 2px 6px rgba(0,0,0,.2); }}
+.neu-marke.wieder {{ background: var(--d2); color: var(--on-d2); letter-spacing: 0; font-weight: 800; }}
+/* Notiz an die Hausmeisterei: Textfeld klappt unter der Pille auf */
+.klappe {{ display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .35s ease, opacity .3s ease; }}
+.klappe.offen {{ grid-template-rows: 1fr; opacity: 1; }}
+.klappe > .klappe-innen {{ overflow: hidden; min-height: 0; padding-top: 2px; }}
+@media (prefers-reduced-motion: reduce) {{ .klappe {{ transition: none; }} }}
+.q-btn.pille-gross {{ border-radius: 100px; padding: 6px 20px; font-weight: 700; font-size: 15px; align-self: flex-start; }}
+/* Verlauf: wer auf eine Aktion hin informiert wurde, steht unten im Rahmen der Aktion */
+.informiert {{ margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line-strong); }}
+.informiert-titel {{ font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }}
+.informiert-zeile {{ font-size: 13.5px; color: var(--muted); }}
 @media (max-width: 640px) {{ .kacheln {{ grid-template-columns: 1fr 1fr; gap: 8px; }} .kachel {{ padding: 10px 12px; }} .kachel-zahl {{ font-size: 22px; }}
   .erfolg-banner .nr {{ font-size: 16px; }} h1.seitentitel {{ font-size: 24px; }} }}
 /* Handy: weniger verschachtelte Abstände, kompakte Karten, Pillenleisten wischbar statt mehrzeilig */
@@ -243,9 +256,9 @@ a.ticket-titel {{ color: var(--ink); text-decoration: none; }} a.ticket-titel:ho
 }}
 .aktionsleiste {{ position: sticky; bottom: 12px; z-index: 20; background: var(--primary); color: var(--on-primary); border-radius: 16px; padding: 8px 12px;
   box-shadow: var(--shadow-up); width: 100%; }}
-.fertig-marke {{ position: absolute; top: -10px; left: -10px; z-index: 2; padding: 3px 10px; border-radius: 9px; background: var(--ok); color: #fff; font-size: 12.5px;
+.fertig-marke {{ position: absolute; top: -10px; left: -10px; z-index: 2; padding: 3px 10px; border-radius: 9px; background: var(--ok); color: var(--on-ok); font-size: 12.5px;
   font-weight: 800; transform: rotate(-4deg); box-shadow: 0 2px 6px rgba(0,0,0,.2); pointer-events: none; }}
-.kachel-frisch {{ position: absolute; top: -9px; right: 10px; padding: 2px 9px; border-radius: 9px; background: var(--ok); color: #fff; font-size: 12px; font-weight: 800; }}
+.kachel-frisch {{ position: absolute; top: -9px; right: 10px; padding: 2px 9px; border-radius: 9px; background: var(--ok); color: var(--on-ok); font-size: 12px; font-weight: 800; }}
 .kt-teil {{ display: inline; }} .pre-wrap {{ white-space: pre-wrap; }}
 canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(100% + 100px); height: calc(100% + 90px); pointer-events: none; z-index: 3; }}
 .erfolg-banner {{ background: var(--erfolg-bg); color: #fff; border-radius: 16px; padding: 12px 16px; display: flex; gap: 14px; align-items: center;
@@ -333,6 +346,14 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 
 /* Quasars !important-Farben liegen in einer Kaskaden-Ebene; nur aus der Ebene „overrides“ lassen sie sich überschreiben */
 @layer overrides {{
+  /* zuerst: farbige Knöpfe und der Kopf des Datei-Uploads: Quasar setzt weiße Schrift, im dunklen Modus sind die Farben aber hell.
+     Steht vorn, damit eigene Knopf-Stile weiter unten (.knopf, .drop …) Vorrang behalten */
+  .bg-primary.text-white {{ color: var(--on-primary) !important; }}
+  .bg-positive.text-white {{ color: var(--on-ok) !important; }}
+  .bg-negative.text-white {{ color: var(--on-err) !important; }}
+  .bg-warning.text-white {{ color: var(--on-warn) !important; }}
+  .q-uploader__header {{ background: var(--primary) !important; color: var(--on-primary) !important; }}
+  .q-uploader__header .q-btn {{ color: inherit !important; }}
   .q-btn.knopf {{ background: var(--surface) !important; color: var(--ink) !important; border: 1px solid var(--line); font-weight: 600; }}
   .q-btn.knopf.on {{ background: var(--primary) !important; color: var(--on-primary) !important; border-color: transparent; }}
   .q-btn.drop {{ background: transparent !important; color: var(--ink) !important; }}

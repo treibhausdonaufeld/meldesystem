@@ -115,7 +115,8 @@ def prio_nachrichten_senden() -> int:
             alt, neu = DRINGLICHKEIT.get(t['prio_change_from'], {}).get('lang', '?'), DRINGLICHKEIT[t['urgency']]['lang']
             dok = store.dokument_anlegen('nachricht', 'Hausmeisterei', p['name'], f'Dringlichkeit geändert: {t["id"]}', texts.prio_geaendert(t, p['vorname'], alt, neu),
                                          [t['id']], empfaenger_id=t['reporter_id'])
-            store.eintrag(t['id'], 'Meldesystem', 'system', f'{p["vorname"]} über die geänderte Dringlichkeit informiert.', dok)
+            store.eintrag(t['id'], 'Meldesystem', 'system', f'{p["vorname"]} über die geänderte Dringlichkeit informiert.', dok,
+                          zu=store.letzter_eintrag(t['id'], 'Dringlichkeit geändert'))
             db.x('UPDATE tickets SET prio_change_at=NULL, prio_change_from=NULL WHERE id=?', (t['id'],))
             n += 1
         if n:

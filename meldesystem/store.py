@@ -265,6 +265,7 @@ def meldung(tid: str) -> dict | None:
         t['mit'] = [r['person_id'] for r in get_db().q('SELECT person_id FROM ticket_people WHERE ticket_id=?', (tid,))]
         t['zusatz'] = [r['person_id'] for r in get_db().q('SELECT c.person_id FROM ticket_contacts c JOIN persons p ON p.id=c.person_id '
                                                           'WHERE c.ticket_id=? ORDER BY p.name COLLATE NOCASE', (tid,))]
+        t['n_massnahmen'] = get_db().wert('SELECT COUNT(*) FROM measures WHERE ticket_id=?', (tid,), 0)
     return t
 
 
@@ -287,10 +288,36 @@ def meldungen(where: str = '', args: Iterable = ()) -> list[dict]:
     zusatz: dict[str, list[str]] = {}
     for r in get_db().q('SELECT ticket_id, person_id FROM ticket_contacts'):
         zusatz.setdefault(r['ticket_id'], []).append(r['person_id'])
+    massn = {r['ticket_id']: r['n'] for r in get_db().q('SELECT ticket_id, COUNT(*) AS n FROM measures GROUP BY ticket_id')}
     for t in ts:
         t['mit'] = mit.get(t['id'], [])
         t['zusatz'] = zusatz.get(t['id'], [])
+        t['n_massnahmen'] = massn.get(t['id'], 0)
     return ts
+
+
+# NEU = neu erstellt und noch von niemandem übernommen: nicht an die HV gemeldet, keine Ansprechperson eingetragen,
+# keine Maßnahme „Hausmeister machen das“ (Beschluss Christian 13.12.2026). Öffnen allein nimmt die Marke nicht weg.
+NEU_SQL = ("status='neu' AND reopened_at IS NULL AND NOT (alt_active=1 AND COALESCE(alt_name,'')<>'') "
+           'AND NOT EXISTS (SELECT 1 FROM measures m WHERE m.ticket_id=tickets.id)')
+
+
+def ist_neu(t: dict) -> bool:
+    return (t['status'] == 'neu' and not t.get('reopened_at') and not (t.get('alt_active') and t.get('alt_name'))
+            and not t.get('n_massnahmen'))
+
+
+def wieder_geoeffnet(t: dict) -> bool:
+    """Von der meldenden Person wieder geöffnet; die Marke bleibt, bis die Hausmeisterei wieder etwas tut."""
+    return t['status'] != 'erledigt' and bool(t.get('reopened_at'))
+
+
+def zahl_neu() -> int:
+    return get_db().wert(f'SELECT COUNT(*) FROM tickets WHERE {NEU_SQL}', (), 0)
+
+
+def zahl_wieder_geoeffnet() -> int:
+    return get_db().wert("SELECT COUNT(*) FROM tickets WHERE reopened_at IS NOT NULL AND status<>'erledigt'", (), 0)
 
 
 def kontaktwege(t: dict) -> list[str]:
@@ -331,16 +358,41 @@ def zusatz_personen(t: dict) -> list[dict]:
     return [p for p in (person(i) for i in t.get('zusatz') or []) if p]
 
 
+def ist_ansprech_person(t: dict, pid: str) -> bool:
+    """Von der Hausmeisterei eingetragene Ansprechperson aus dem Haus: sieht die Meldung und bekommt alles mit wie zusätzliche Kontaktpersonen."""
+    return bool(t.get('alt_active') and t.get('alt_person_id')) and t['alt_person_id'] == pid
+
+
+def mitinformierte(t: dict) -> list[tuple[dict, str]]:
+    """Wer Nachrichten der Hausmeisterei an die meldende Person mitbekommt (Person, Rolle): zusätzliche Kontaktpersonen,
+    die eingetragene Ansprechperson und auf Allgemeinflächen die Ansprechpersonen der zuständigen Gruppen."""
+    aus: list[tuple[dict, str]] = []
+    schon = {t['reporter_id'], *t.get('mit', [])}
+
+    def dazu(p: dict | None, rolle: str) -> None:
+        if p and p.get('id') and p['id'] not in schon:
+            schon.add(p['id'])
+            aus.append((p, rolle))
+    for z in zusatz_personen(t):
+        dazu(z, 'zusätzliche Kontaktperson')
+    if t.get('alt_active') and t.get('alt_person_id'):
+        dazu(person(t['alt_person_id']), 'Ansprechperson')
+    if not ist_top_ort(t['room']):
+        for gruppe, k in raum_kontakte(t['room']):
+            dazu(k, f'Ansprechperson {gruppe}')
+    return aus
+
+
 def zustaendig(t: dict, pid: str) -> bool:
     return bool(set(raum_gruppen(t['room'])) & set(kontakt_gruppen(pid)))
 
 
 def sichtbar(t: dict, p: dict) -> bool:
-    return ist_hm(p) or gehoert_zu(t, p['id']) or wohnt_mit(t, p) or zustaendig(t, p['id']) or ist_zusatz(t, p['id'])
+    return ist_hm(p) or gehoert_zu(t, p['id']) or wohnt_mit(t, p) or zustaendig(t, p['id']) or ist_zusatz(t, p['id']) or ist_ansprech_person(t, p['id'])
 
 
 def meldungen_von(p: dict) -> list[dict]:
-    return [t for t in meldungen() if gehoert_zu(t, p['id']) or wohnt_mit(t, p) or ist_zusatz(t, p['id'])]
+    return [t for t in meldungen() if gehoert_zu(t, p['id']) or wohnt_mit(t, p) or ist_zusatz(t, p['id']) or ist_ansprech_person(t, p['id'])]
 
 
 def meldungen_im_bereich(p: dict) -> list[dict]:
@@ -383,11 +435,23 @@ def _naechste_nummer(jahr: int) -> int:
 
 
 def eintrag(tid: str, wer: str, art: str, text: str, dok: str | None = None, at: float | None = None,
-            updated: float | None = None) -> None:
-    """Einen Verlaufseintrag anlegen. ``updated`` hält beim Altbestand-Import das historische Datum."""
+            updated: float | None = None, zu: int | None = None) -> int:
+    """Einen Verlaufseintrag anlegen. ``updated`` hält beim Altbestand-Import das historische Datum.
+    ``zu``: Wer auf eine Aktion hin nur automatisch informiert wurde, steht als Unterpunkt im Rahmen dieser Aktion.
+    Jede Aktion der Hausmeisterei beendet die Marke „Wieder geöffnet“."""
     db = get_db()
-    db.x('INSERT INTO events(ticket_id,at,who,kind,text,document_id) VALUES(?,?,?,?,?,?)', (tid, at or jetzt(), wer, art, text, dok))
+    eid = db.x('INSERT INTO events(ticket_id,at,who,kind,text,document_id,parent_id) VALUES(?,?,?,?,?,?,?)',
+               (tid, at or jetzt(), wer, art, text, dok, zu)).lastrowid
     db.x('UPDATE tickets SET updated=? WHERE id=?', (updated or jetzt(), tid))
+    if art == 'hm':
+        db.x('UPDATE tickets SET reopened_at=NULL WHERE id=? AND reopened_at IS NOT NULL', (tid,))
+    return eid
+
+
+def letzter_eintrag(tid: str, enthaelt: str = '') -> int | None:
+    """Letzter Haupteintrag im Verlauf (optional mit diesem Text), um eine spätere automatische Benachrichtigung darunter zu hängen."""
+    return get_db().wert('SELECT id FROM events WHERE ticket_id=? AND parent_id IS NULL AND text LIKE ? ORDER BY at DESC, id DESC LIMIT 1',
+                         (tid, f'%{enthaelt}%'))
 
 
 def verlauf(tid: str) -> list[dict]:
@@ -450,7 +514,7 @@ def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Son
             anhang_speichern(tid, inhalt, dname, mime, name or p['name'])
             n += 1
         weg = {'matrix': ' über den Matrix-Raum der Hausmeisterei', 'email': ' per Email'}.get(quelle, '')
-        eintrag(tid, wer or name or p['name'], 'mieter', f'Meldung erstellt{weg}' + (f', {n} {"Datei" if n == 1 else "Dateien"} angehängt.' if n else '.'), at=at)
+        haupt = eintrag(tid, wer or name or p['name'], 'mieter', f'Meldung erstellt{weg}' + (f', {n} {"Datei" if n == 1 else "Dateien"} angehängt.' if n else '.'), at=at)
         # Allgemeinfläche: die Ansprechpersonen der zuständigen Gruppen erfahren per Email/Matrix davon
         for gruppe, k in ([] if ist_top_ort(ort) else raum_kontakte(ort)):
             if k['id'] == p['id']:
@@ -458,24 +522,24 @@ def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Son
             t = meldung(tid)
             dok = dokument_anlegen('nachricht', 'Meldesystem', k['name'], f'Neue Meldung in Deinem Bereich: {tid}',
                                    texts.neu_im_bereich(t, k, gruppe, name or p['name']), [tid], empfaenger_id=k['id'])
-            eintrag(tid, 'Meldesystem', 'system', f'{k["name"]} als Ansprechperson ({gruppe}) informiert.', dok)
+            eintrag(tid, 'Meldesystem', 'system', f'{k["name"]} als Ansprechperson ({gruppe}) informiert.', dok, zu=haupt)
         # Allgemeinfläche: Nachricht in den Matrix-Kanal der maßgeblichen (ersten) zuständigen Gruppe
         gruppe = None if ist_top_ort(ort) else next(iter(raum_gruppen(ort)), None)
         kanal = gruppen_matrix_raum(gruppe) if settings.matrix_enabled else ''
         if kanal:
             dok = dokument_anlegen('nachricht', 'Meldesystem', kanal, f'Neue Meldung {tid}', texts.neu_fuer_gruppe(meldung(tid), gruppe, name or p['name']), [tid])
-            eintrag(tid, 'Meldesystem', 'system', f'Matrix-Kanal von {gruppe} ({kanal}) informiert.', dok)
+            eintrag(tid, 'Meldesystem', 'system', f'Matrix-Kanal von {gruppe} ({kanal}) informiert.', dok, zu=haupt)
         if top and not p.get('top') and p.get('source') in ('org', 'login'):
             person_aendern(p['id'], top=top)
         leute = _zusatz_speichern(tid, p['id'], zusatz or [])
         if leute:
             t = meldung(tid)
             for z in leute:
-                dokument_anlegen('nachricht', 'Meldesystem', z['name'], f'Neue Meldung {tid}', texts.zusatz_info(t, z, name or p['name']),
-                                 [tid], empfaenger_id=z['id'])
-            eintrag(tid, 'Meldesystem', 'system', f'{reihe([z["name"] for z in leute])} als zusätzliche Kontaktperson informiert.')
+                dok = dokument_anlegen('nachricht', 'Meldesystem', z['name'], f'Neue Meldung {tid}', texts.zusatz_info(t, z, name or p['name']),
+                                       [tid], empfaenger_id=z['id'])
+                eintrag(tid, 'Meldesystem', 'system', f'{z["name"]} als zusätzliche Kontaktperson informiert.', dok, zu=haupt)
         if dringlichkeit == 1:
-            push_dringend(meldung(tid))
+            push_dringend(meldung(tid), haupt)
         bump()
     return meldung(tid)
 
@@ -561,13 +625,13 @@ def push_setzen(pid: str, an: bool) -> None:
         bump()
 
 
-def push_dringend(t: dict) -> None:
+def push_dringend(t: dict, zu: int | None = None) -> None:
     """Jede Person der Hausmeisterei, die Push eingeschaltet hat, bekommt eine Matrix-Nachricht; in ihrer Nachtruhe erst an deren Ende."""
     if not t or not hausmeisterei():
         return
     hm = [p for p in hausmeisterei() if p.get('push_on', 1)]
     if not hm:
-        eintrag(t['id'], 'Meldesystem', 'system', 'Dringend: kein Push, niemand aus der Hausmeisterei hat Pushnachrichten eingeschaltet.')
+        eintrag(t['id'], 'Meldesystem', 'system', 'Dringend: kein Push, niemand aus der Hausmeisterei hat Pushnachrichten eingeschaltet.', zu=zu)
         return
     w = melder(t)
     ort = t['room'] + (f', Top {w["top"]}' if ist_top_ort(t['room']) and w.get('top') else '')
@@ -580,7 +644,7 @@ def push_dringend(t: dict) -> None:
         (spaeter if ruht else sofort).append(p)
     teile = [f'{reihe([vorname(p["name"]) for p in sofort])} sofort' if sofort else '',
              *[f'{vorname(p["name"])} um {p["quiet_to"]:02d}:00 Uhr (Nachtruhe)' for p in spaeter]]
-    eintrag(t['id'], 'Meldesystem', 'system', f'Dringend: Push über Matrix an die Hausmeisterei, {", ".join(x for x in teile if x)}.', dok)
+    eintrag(t['id'], 'Meldesystem', 'system', f'Dringend: Push über Matrix an die Hausmeisterei, {", ".join(x for x in teile if x)}.', dok, zu=zu)
 
 
 # ---------- Dateien ----------
@@ -655,6 +719,12 @@ def dokument_anlegen(art: str, von: str, an: str, betreff: str, text: str, ticke
     return did
 
 
+def dokument_arten(ids: list[str]) -> dict[str, str]:
+    """Art je Dokument (email, nachricht, push), für die Beschriftung der Pillen im Verlauf."""
+    ids = [i for i in ids if i]
+    return {d['id']: d['kind'] for d in get_db().q(f'SELECT id, kind FROM documents WHERE id IN ({",".join("?" * len(ids))})', ids)} if ids else {}
+
+
 def dokument(did: str) -> dict | None:
     d = get_db().one('SELECT * FROM documents WHERE id=?', (did,))
     if d:
@@ -667,29 +737,35 @@ def hm_name(p: dict) -> str:
     return f'{p["name"]} (Hausmeisterei)'
 
 
-def nachricht_an_person(t: dict, ziel: dict, betreff: str, text: str, von: dict | None, wer_text: str | None = None) -> str:
+def nachricht_an_person(t: dict, ziel: dict, betreff: str, text: str, von: dict | None, wer_text: str | None = None, zu: int | None = None) -> str:
     """Nachricht an eine Person aus dem Haus (Matrix oder Email, je nach Kontaktweg); steht im Verlauf."""
     dok = dokument_anlegen('nachricht', hm_name(von) if von else 'Hausmeisterei', ziel['name'], betreff, text, [t['id']], empfaenger_id=ziel.get('id'),
                            autor_id=von and von['id'])
     wege = ' und '.join({'matrix': 'Matrix', 'email': 'Email'}[k] for k in kontaktwege(t)) if gehoert_zu(t, ziel.get('id', '')) else 'Matrix oder Email'
-    eintrag(t['id'], hm_name(von) if von else 'Meldesystem', 'hm' if von else 'system', wer_text or f'Nachricht an {vorname(ziel["name"])} gesendet (per {wege}).', dok)
+    eintrag(t['id'], hm_name(von) if von else 'Meldesystem', 'hm' if von else 'system', wer_text or f'Nachricht an {vorname(ziel["name"])} gesendet (per {wege}).', dok,
+            zu=zu)
     return dok
 
 
 def an_melder_senden(t: dict, betreff: str, text: str, von: dict | None) -> int:
-    """Nachricht an die meldende Person; zusätzliche Kontaktpersonen bekommen sie mit. {Vorname} wird je Person ersetzt."""
+    """Nachricht an die meldende Person; zusätzliche Kontaktpersonen und Ansprechpersonen bekommen sie mit (steht im Rahmen
+    der Nachricht). {Vorname} wird je Person ersetzt."""
     m = melder(t)
     ziel = person(t['reporter_id']) or m
+    n = 1
     with get_db().tx():
         nachricht_an_person(t, {**ziel, 'name': m['name']}, betreff, text.replace('{Vorname}', m['vorname']), von)
-        for z in zusatz_personen(t):
+        haupt = letzter_eintrag(t['id'])
+        for z, rolle in mitinformierte(t):
+            if von and z['id'] == von.get('id'):
+                continue
             inhalt = text.replace('{Vorname}', vorname(z['name']))
-            if m['vorname'] and inhalt.startswith(f'Hallo {m["vorname"]},'):  # Anrede für die zusätzliche Kontaktperson
+            if m['vorname'] and inhalt.startswith(f'Hallo {m["vorname"]},'):  # Anrede für die mitinformierte Person
                 inhalt = f'Hallo {vorname(z["name"])},' + inhalt[len(f'Hallo {m["vorname"]},'):]
-            nachricht_an_person(t, z, betreff, inhalt, von,
-                                f'Nachricht an {vorname(z["name"])} gesendet (zusätzliche Kontaktperson).')
+            nachricht_an_person(t, z, betreff, inhalt, von, f'Kopie an {z["name"]} ({rolle}).', zu=haupt)
+            n += 1
         bump()
-    return 1 + len(t.get('zusatz') or [])
+    return n
 
 
 def hv_nachricht_raus(t: dict) -> bool:
@@ -734,25 +810,30 @@ def betroffene_informieren(auswahl: list[dict], text: str, von: dict) -> int:
             inhalt = (text.replace('{Vorname}', vorname(p['name'])).replace('{Ticket}', t['id']).replace('{Titel}', t['title'])
                       .replace('{Telefonsatz}', f'\n\n{TELEFONSATZ}' if x.get('tel') else ''))
             nachricht_an_person(t, p, f'Meldung {t["id"]} an die Hausverwaltung weitergegeben', inhalt, von,
-                                f'Nachricht an {vorname(p["name"])} gesendet (Info: an die Hausverwaltung weitergegeben).')
+                                f'Nachricht an {vorname(p["name"])} gesendet (Info: an die Hausverwaltung weitergegeben).',
+                                zu=letzter_eintrag(t['id'], 'an die Hausverwaltung gesendet'))
             n += 1
         bump()
     return n
 
 
-def hv_abschluss_melden(t: dict) -> None:
-    """Kennt die HV die Meldung schon, bekommt sie beim Abschluss automatisch eine kurze, förmliche Email."""
-    if not hv_nachricht_raus(t):
+def abschluss_informiert_hv(t: dict) -> bool:
+    """Geht beim Abschließen automatisch eine Email an die HV? Nur wenn sie die Meldung per Email aus der App kennt."""
+    return hv_nachricht_raus(t) and bool(einstellungen()['hvEmail'])
+
+
+def hv_abschluss_melden(t: dict, zu: int | None = None) -> None:
+    """Kennt die HV die Meldung schon, bekommt sie beim Abschluss automatisch eine kurze, förmliche Email.
+    Ging vorher keine Email an die HV (auch nicht nach einem Telefonat), geht auch beim Abschluss nichts an sie."""
+    if not abschluss_informiert_hv(t):
         return
     e = einstellungen()
-    if not e['hvEmail']:
-        return
     nr = f' (Ihre Nummer: {t["hv_nr"]})' if t.get('hv_nr') else ''
     ort = texts.ort(t)
     dok = dokument_anlegen('email', settings.mail_from, e['hvEmail'], f'Erledigt: {t["id"]}{nr}: {t["title"]}',
                            f'Sehr geehrte Damen und Herren,\n\ndie Meldung {t["id"]}{nr} „{t["title"]}“ ({ort}) ist erledigt und wurde bei uns '
-                           f'abgeschlossen.\n\nMit freundlichen Grüßen\nHausmeisterei Treibhaus Donaufeld', [t['id']])
-    eintrag(t['id'], 'Meldesystem', 'system', 'Abschluss automatisch an die Hausverwaltung gemeldet.', dok)
+                           f'abgeschlossen.\n\nFreundliche Grüße\nHausmeisterei Treibhaus Donaufeld', [t['id']])
+    eintrag(t['id'], 'Meldesystem', 'system', 'Abschluss automatisch an die Hausverwaltung gemeldet.', dok, zu=zu)
 
 
 def an_hv_senden(ticket_ids: list[str], an: str, betreff: str, text: str, anhang_ids: list[str], von: dict, art: str = 'Meldung',
@@ -846,21 +927,16 @@ def massnahme_eintragen(t: dict, von: dict, wer_ids: list[str], was: str, bis: f
         db.x('INSERT INTO measures(ticket_id,at,by_name,assignees,what,due) VALUES(?,?,?,?,?,?)', (t['id'], jetzt(), von['name'], ','.join(wer_ids), was, bis))
         wer = reihe([p['name'] for p in leute]) or 'die Hausmeisterei'
         bis_text = f', bis {datetime.fromtimestamp(bis).strftime("%d.%m.%Y %H:%M")}' if bis else ''
-        dok = None
-        for pid in benachrichtigen:
-            z = person(pid)
-            if z:
-                dok = dokument_anlegen('nachricht', hm_name(von), z['name'], f'Nachricht zu {t["id"]}: {t["title"]}', text.replace('{Vorname}', vorname(z['name'])),
-                                       [t['id']], empfaenger_id=z['id'], autor_id=von['id']) if text.strip() else None
-        eintrag(t['id'], hm_name(von), 'hm', f'🧰 Hausmeister machen das: {wer}{bis_text}.{chr(10) + was if was else ""}'
-                f'{chr(10) + "Benachrichtigt: " + reihe([person(i)["name"] for i in benachrichtigen if person(i)]) + "." if benachrichtigen and text.strip() else ""}', dok)
-        andere = [p for p in leute if p['id'] != von['id']]
-        for x in andere:
+        haupt = eintrag(t['id'], hm_name(von), 'hm', f'🧰 Hausmeister machen das: {wer}{bis_text}.{chr(10) + was if was else ""}')
+        for z in [z for z in map(person, benachrichtigen) if z] if text.strip() else []:
+            dok = dokument_anlegen('nachricht', hm_name(von), z['name'], f'Nachricht zu {t["id"]}: {t["title"]}', text.replace('{Vorname}', vorname(z['name'])),
+                                   [t['id']], empfaenger_id=z['id'], autor_id=von['id'])
+            eintrag(t['id'], 'Meldesystem', 'system', f'{z["name"]} benachrichtigt.', dok, zu=haupt)
+        for x in [p for p in leute if p['id'] != von['id']]:
             sonst = [p['name'] for p in leute if p['id'] != x['id']]
-            dokument_anlegen('nachricht', hm_name(von), x['name'], f'Aufgabe für Dich: {t["id"]}', texts.aufgabe(t, x, von, was, bis_text, sonst),
-                             [t['id']], empfaenger_id=x['id'], autor_id=von['id'])
-        if andere:
-            eintrag(t['id'], 'Meldesystem', 'system', f'{reihe([p["name"] for p in andere])} über die übertragene Aufgabe informiert.')
+            dok = dokument_anlegen('nachricht', hm_name(von), x['name'], f'Aufgabe für Dich: {t["id"]}', texts.aufgabe(t, x, von, was, bis_text, sonst),
+                                   [t['id']], empfaenger_id=x['id'], autor_id=von['id'])
+            eintrag(t['id'], 'Meldesystem', 'system', f'{x["name"]} über die übertragene Aufgabe informiert.', dok, zu=haupt)
         bump()
 
 
@@ -892,9 +968,9 @@ def stand_setzen(t: dict, neu: str, von: dict) -> bool:
         if neu == 'gemeldet' and not t['last_hv_action']:
             felder['last_hv_action'] = jetzt()
         db.x(f'UPDATE tickets SET {",".join(f"{k}=?" for k in felder)} WHERE id=?', [*felder.values(), t['id']])
-        eintrag(t['id'], hm_name(von), 'hm', f'Stand geändert: {STATUS[t["status"]]} → {STATUS[neu]}.')
+        haupt = eintrag(t['id'], hm_name(von), 'hm', f'Stand geändert: {STATUS[t["status"]]} → {STATUS[neu]}.')
         if neu == 'erledigt':
-            hv_abschluss_melden(t)
+            hv_abschluss_melden(t, haupt)
         bump()
     return True
 
@@ -956,17 +1032,16 @@ def mieter_bearbeiten(t: dict, p: dict, titel: str, beschreibung: str, ort: str,
         get_db().x('UPDATE tickets SET title=?, description=?, room=?, urgency=?, contact=? WHERE id=?',
                    (titel.strip(), beschreibung.strip(), ort.strip(), neue_prio,
                     ','.join(k for k in kontakt if k in ('matrix', 'email')) or t['contact'], t['id']))
-        eintrag(t['id'], p['name'], 'mieter', 'Meldung bearbeitet.' + ('\n' + '\n'.join(vorher) if vorher else ''))
+        haupt = eintrag(t['id'], p['name'], 'mieter', 'Meldung bearbeitet.' + ('\n' + '\n'.join(vorher) if vorher else ''))
         if zusatz is not None:
             neu = _zusatz_speichern(t['id'], t['reporter_id'], zusatz)
             x = meldung(t['id'])
             for z in neu:
-                dokument_anlegen('nachricht', 'Meldesystem', z['name'], f'Neue Meldung {t["id"]}', texts.zusatz_info(x, z, p['name']),
-                                 [t['id']], empfaenger_id=z['id'])
-            if neu:
-                eintrag(t['id'], 'Meldesystem', 'system', f'{reihe([z["name"] for z in neu])} als zusätzliche Kontaktperson informiert.')
+                dok = dokument_anlegen('nachricht', 'Meldesystem', z['name'], f'Neue Meldung {t["id"]}', texts.zusatz_info(x, z, p['name']),
+                                       [t['id']], empfaenger_id=z['id'])
+                eintrag(t['id'], 'Meldesystem', 'system', f'{z["name"]} als zusätzliche Kontaktperson informiert.', dok, zu=haupt)
         if neue_prio == 1 and t['urgency'] != 1:
-            push_dringend(meldung(t['id']))
+            push_dringend(meldung(t['id']), haupt)
         bump()
     return True
 
@@ -976,15 +1051,15 @@ def abschliessen_durch_melder(t: dict, p: dict, notiz: str = '') -> None:
         get_db().x("UPDATE tickets SET status='erledigt', next_check=NULL, closed_by=?, closed_at=?, closed_note=?, closed_seen=0 WHERE id=?",
                    (p['id'], jetzt(), notiz.strip(), t['id']))
         get_db().x('DELETE FROM banner_dismissed WHERE ticket_id=?', (t['id'],))
-        eintrag(t['id'], p['name'], 'mieter', 'Als abgeschlossen markiert.' + (f'\n{notiz.strip()}' if notiz.strip() else ''))
-        hv_abschluss_melden(t)
+        haupt = eintrag(t['id'], p['name'], 'mieter', 'Als abgeschlossen markiert.' + (f'\n{notiz.strip()}' if notiz.strip() else ''))
+        hv_abschluss_melden(t, haupt)
         bump()
 
 
 def wieder_oeffnen(t: dict, p: dict, notiz: str) -> None:
     with get_db().tx():
-        get_db().x("UPDATE tickets SET status=?, next_check=?, closed_by=NULL, closed_at=NULL, closed_note='', closed_seen=1, seen_hm=0 WHERE id=?",
-                   ('gemeldet' if t['last_hv_action'] else 'neu', jetzt() + t['check_days'] * TAG, t['id']))
+        get_db().x("UPDATE tickets SET status=?, next_check=?, closed_by=NULL, closed_at=NULL, closed_note='', closed_seen=1, seen_hm=0, reopened_at=? "
+                   'WHERE id=?', ('gemeldet' if t['last_hv_action'] else 'neu', jetzt() + t['check_days'] * TAG, jetzt(), t['id']))
         eintrag(t['id'], p['name'], 'mieter', 'Meldung wieder geöffnet.' + (f'\n{notiz.strip()}' if notiz.strip() else ''))
         bump()
 
@@ -1050,7 +1125,13 @@ def alt_kontakt_setzen(t: dict, name: str, tel: str, von: dict) -> None:
     tel = tel.strip() or (p or {}).get('phone', '')
     with get_db().tx():
         get_db().x('UPDATE tickets SET alt_name=?, alt_person_id=?, alt_phone=?, alt_active=1 WHERE id=?', (p['name'] if p else name, p and p['id'], tel, t['id']))
-        eintrag(t['id'], hm_name(von), 'hm', f'Alternative Kontaktperson für HV und Firmen: {p["name"] if p else name}{f", Tel. {tel}" if tel else ""}.')
+        haupt = eintrag(t['id'], hm_name(von), 'hm', f'Alternative Kontaktperson für HV und Firmen: {p["name"] if p else name}{f", Tel. {tel}" if tel else ""}.')
+        # Neue Ansprechperson aus dem Haus: bekommt Bescheid und ab jetzt alle Nachrichten an die meldende Person mit
+        neu = p and not (t.get('alt_active') and t.get('alt_person_id') == p['id']) and p['id'] not in (t['reporter_id'], *t.get('mit', []))
+        if neu:
+            dok = dokument_anlegen('nachricht', hm_name(von), p['name'], f'Du bist Ansprechperson für {t["id"]}: {t["title"]}',
+                                   texts.ansprech_info(t, p, von['name']), [t['id']], empfaenger_id=p['id'], autor_id=von['id'])
+            eintrag(t['id'], 'Meldesystem', 'system', f'{p["name"]} als Ansprechperson informiert.', dok, zu=haupt)
         bump()
 
 

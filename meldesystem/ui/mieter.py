@@ -7,7 +7,7 @@ from nicegui import ui
 from .. import store
 from ..config import settings
 from ..domain import DRINGLICHKEIT, KONTAKT, STATUS, datum, kb
-from .layout import dringlichkeit_chip, gw_chip, konfetti, leer, live, pill, seite, stand_chip, titel
+from .layout import abschluss_bestaetigen, dringlichkeit_chip, gw_chip, konfetti, leer, live, pill, seite, stand_chip, titel
 
 
 def ort_text(t: dict) -> str:
@@ -16,9 +16,11 @@ def ort_text(t: dict) -> str:
 
 def ticket_karte(t: dict, hm: bool = False, auswahl: dict | None = None, anhaenge: dict | None = None,
                  stand_aendern: Callable[[dict, str], None] | None = None) -> None:
-    """Karte wie im Prototyp: farbiger Rand nach Dringlichkeit, NEU-Marke, Symbol, „Ort · Name“, Pillen für Dringlichkeit und Stand."""
+    """Karte wie im Prototyp: farbiger Rand nach Dringlichkeit, Marke NEU oder „Wieder geöffnet“, Symbol, „Ort · Name“,
+    Pillen für Dringlichkeit und Stand."""
     fertig = t['status'] == 'erledigt'
-    neu = hm and not t['seen_hm'] and not fertig
+    wieder = hm and store.wieder_geoeffnet(t)
+    neu = hm and not wieder and store.ist_neu(t)
     gewaehlt = auswahl is not None and t['id'] in auswahl['ids']
     n_anh = (anhaenge or {}).get(t['id'], 0)
     klassen = f'ticket d{t["urgency"]}-rand' + (' fertig' if fertig else '') + (' gewaehlt' if gewaehlt else '')
@@ -26,6 +28,8 @@ def ticket_karte(t: dict, hm: bool = False, auswahl: dict | None = None, anhaeng
             .on('keydown.enter', lambda: ui.navigate.to(f'/meldung/{t["id"]}')):
         if neu:
             ui.label('NEU').classes('neu-marke')
+        if wieder:
+            ui.label('↺ Wieder geöffnet').classes('neu-marke wieder')
         if hm and store.frisch_abgeschlossen(t):
             ui.label('✓ Von MelderIn abgeschlossen').classes('fertig-marke')
         if auswahl is not None:
@@ -67,12 +71,12 @@ def nachfrage_karte(t: dict, p: dict) -> None:
         ui.label(f'{t["id"]} · gemeldet am {datum(t["created"])}. Wir fragen alle zwei Wochen nach, bis die Meldung abgeschlossen ist.').classes('hint')
         notiz = ui.input('Kurze Notiz (freiwillig)').props('dense outlined').classes('w-full')
 
-        def ja():
-            store.nachfrage_beantworten(t, p, True, notiz.value)
+        def abschliessen(_: str = '') -> None:
+            store.nachfrage_beantworten(t, p, True, notiz.value or '')
             konfetti()
             ui.notify('Danke! Die Meldung ist abgeschlossen.', type='positive')
         with ui.row():
-            ui.button('Ja, gelöst', icon='check', on_click=ja).props('unelevated color=positive no-caps')
+            ui.button('Ja, gelöst', icon='check', on_click=lambda: abschluss_bestaetigen([t], abschliessen) if store.abschluss_informiert_hv(t) else abschliessen()).props('unelevated color=positive no-caps')
             ui.button('Nein, noch offen', on_click=lambda: (store.nachfrage_beantworten(t, p, False, notiz.value), ui.notify('Danke, wir fragen in 2 Wochen wieder.'))
                       ).props('unelevated no-caps').classes('knopf')
 
@@ -87,7 +91,8 @@ def meine_meldungen(request: Request):
         def inhalt():
             ts = store.meldungen_von(p)
             titel('Meine Meldungen', f'Meldungen von Dir und aus Top {p["top"]}'
-                  f'{", und wo Du als zusätzliche Kontaktperson angegeben bist" if any(store.ist_zusatz(t, p["id"]) for t in ts) else ""}.'
+                  f'{", und wo Du als zusätzliche Kontaktperson angegeben bist" if any(store.ist_zusatz(t, p["id"]) for t in ts) else ""}'
+                  f'{", und wo Du als Ansprechperson eingetragen bist" if any(store.ist_ansprech_person(t, p["id"]) for t in ts) else ""}.'
                   if p.get('top') else 'Alles, was Du gemeldet hast, mit dem aktuellen Stand.')
             for t in store.faellige_nachfragen(p):
                 nachfrage_karte(t, p)

@@ -207,13 +207,13 @@ def verarbeite(roh: bytes) -> dict:
             p = absender or _externe_person(von, name)
             titel = re.sub(r"^((AW|WG|RE|FW|Fwd)\s*:\s*)+", "", betreff, flags=re.I) or "Meldung per Email"
             m = store.meldung_anlegen(p, titel, text, "Sonstiges", 2, ["email"], dateien, quelle="email", at=zeit)
-            db.x("UPDATE events SET document_id=? WHERE ticket_id=? AND document_id IS NULL", (dok_id, m["id"]))
+            db.x("UPDATE events SET document_id=? WHERE ticket_id=? AND document_id IS NULL AND parent_id IS NULL", (dok_id, m["id"]))
             db.x("INSERT OR IGNORE INTO document_tickets(document_id,ticket_id) VALUES(?,?)", (dok_id, m["id"]))
             tickets = [m["id"]]
             ergebnis.update(tickets=tickets, ergebnis="neue Meldung")
             b = store.dokument_anlegen("email", settings.mail_from, von, f"Deine Meldung {m['id']}: {m['title']}", texts.bestaetigung_email(m, vorname(p["name"])),
                                        [m["id"]], empfaenger_id=p["id"])
-            store.eintrag(m["id"], "Meldesystem", "system", "Eingangsbestätigung per Email gesendet.", b)
+            store.eintrag(m["id"], "Meldesystem", "system", "Eingangsbestätigung per Email gesendet.", b, zu=store.letzter_eintrag(m["id"], "Meldung erstellt"))
         else:
             _inbox(dok_id, von, betreff, zeit, text, message_id, False, [], "unbekannte Absenderin")
             ergebnis["ergebnis"] = "unbekannt, im Posteingang"

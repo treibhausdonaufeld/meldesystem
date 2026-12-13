@@ -18,13 +18,17 @@ class Weiterleitung(Exception):
     pass
 
 
-def _nav(ziel: str, emoji: str, text: str, pfad: str, zahl: int = 0, alarm: bool = False, neu: int = 0) -> None:
+def _nav(ziel: str, emoji: str, text: str, pfad: str, zahl: int = 0, alarm: bool = False, neu: int = 0, wieder: int = 0) -> None:
     aktiv = pfad == ziel or (ziel != '/' and pfad.startswith(ziel + '/') and ziel != '/hm')
     with ui.link(target=ziel).classes('nav-item' + (' on' if aktiv else '')):
         ui.label(emoji)
         ui.label(text).classes('nav-text')
-        if neu:  # neue Meldungen zuerst, die Gesamtzahl steht auf der Seite
-            ui.label(f'{neu} neu').classes('count neu')
+        if neu or wieder:  # neue und wieder geöffnete Meldungen zuerst (untereinander), die Gesamtzahl steht auf der Seite
+            with ui.element('div').classes('counts'):
+                if neu:
+                    ui.label(f'{neu} neu').classes('count neu')
+                if wieder:
+                    ui.label(f'↺ {wieder}').classes('count wieder').tooltip(f'{wieder} wieder geöffnet')
         elif zahl:
             ui.label(str(zahl)).classes('count alert' if alarm else 'count')
 
@@ -134,7 +138,7 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
             if modus == 'hm':
                 db = store.get_db()
                 _nav('/hm', '🗂️', 'Alle Meldungen', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status<>'erledigt'", (), 0),
-                     neu=db.wert("SELECT COUNT(*) FROM tickets WHERE seen_hm=0 AND status<>'erledigt'", (), 0))
+                     neu=store.zahl_neu(), wieder=store.zahl_wieder_geoeffnet())
                 _nav('/hm/hv', '✉️', 'An HV melden', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status='neu'", (), 0), alarm=True)
                 _nav('/hm/posteingang', '📬', 'Posteingang HV', pfad, db.wert('SELECT COUNT(*) FROM inbox WHERE processed=0', (), 0), alarm=True)
                 _nav('/hm/erinnerungen', '⏰', 'Erinnerungen', pfad,
@@ -187,6 +191,30 @@ document.body.appendChild(s); setTimeout(() => s.remove(), 3600); } })()"""
 
 def konfetti() -> None:
     ui.run_javascript(KONFETTI)
+
+
+def abschluss_bestaetigen(ts: list[dict], ja: Callable[[str], None], notiz: bool = False) -> None:
+    """Bestätigungsfenster beim Abschließen (Wunsch Christian 13.12.2026), mit Pillen „Bestätigen“ und „Später“.
+    Steht dabei, ob die Hausverwaltung automatisch informiert wird. „Später“ schließt nur das Fenster, die Meldung bleibt offen.
+    ja bekommt die freiwillige Notiz (nur mit notiz=True abgefragt)."""
+    hv = sum(store.abschluss_informiert_hv(t) for t in ts)
+    mehrere = len(ts) > 1
+    with ui.context.client.content, ui.dialog() as dlg, ui.card().classes('q-pa-lg gap-3').style('width: 480px; max-width: 100%'):
+        ui.label(f'{len(ts)} Meldungen sind erledigt? Wunderbar!' if mehrere else 'Das Problem ist erledigt? Wunderbar!').classes('text-h6')
+        if hv:
+            ui.label(f'Mit Klick auf Bestätigen wird bei {hv} davon auch die Hausverwaltung informiert.' if mehrere
+                     else 'Mit Klick auf Bestätigen wird auch die Hausverwaltung informiert.')
+        else:
+            ui.label('Mit Klick auf Bestätigen {} abgeschlossen.'.format('werden sie' if mehrere else 'wird die Meldung'))
+        feld = ui.input('Was ist passiert? (freiwillig)').props('outlined').classes('w-full') if notiz else None
+
+        def bestaetigen() -> None:
+            dlg.close()
+            ja((feld.value or '') if feld else '')
+        with ui.row().classes('gap-2 q-mt-sm'):
+            ui.button('Bestätigen', icon='check', on_click=bestaetigen).props('unelevated rounded no-caps color=positive').classes('pille-gross')
+            ui.button('Später', on_click=dlg.close).props('outline rounded no-caps').classes('pille-gross')
+    dlg.open()
 
 
 # Feuerwerk wie im Prototyp: Raketen steigen auf und zerplatzen in Funken mit Schweif (etwa 2,5 s).
