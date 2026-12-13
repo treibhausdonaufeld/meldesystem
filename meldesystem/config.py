@@ -110,6 +110,7 @@ class Settings:
         self.putz_horizont_tage = _int('PUTZ_HORIZONT_TAGE', 14)
         self.putz_erinnerung_uhrzeit = _int('PUTZ_ERINNERUNG_UHRZEIT', 7)
         self.putz_gruppe_tage = _int('PUTZ_GRUPPE_TAGE', 3)
+        self.putz_ueberfaellig_anteil = min(0.95, max(0.05, _float('PUTZ_UEBERFAELLIG_ANTEIL', 0.5)))
         self.putz_pause_max_wochen = _int('PUTZ_PAUSE_MAX_WOCHEN', 12)
         self.putz_lager_raum = e('PUTZ_LAGER_RAUM', 'Viertelkammer').strip()
 

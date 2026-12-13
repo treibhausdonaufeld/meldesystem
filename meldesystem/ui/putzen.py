@@ -489,6 +489,11 @@ def profil_seite(request: Request):
             with ui.row().classes('gap-2'):
                 ui.button('Pause speichern', on_click=lambda: pause(False)).props('unelevated color=primary no-caps')
                 ui.button('Pause beenden', on_click=lambda: pause(True)).props('unelevated no-caps').classes('knopf')
+        with ui.column().classes('karte gap-2 q-mb-md'):
+            ui.label('🔔 Erinnerungen').classes('karte-titel')
+            ui.switch('Am Tag vor der Fälligkeit erinnern', value=bool(x.get('cleaning_remind_eve')),
+                      on_change=lambda e: (putz.vortag_setzen(p, e.value), ui.notify('Gespeichert.', type='positive')))
+            ui.label('Bei überfälligen Diensten erinnert das System ohnehin jeden Morgen.').classes('hint')
         if x.get('cleaning_exempt'):
             ui.label(f'Die UG Reinigung hat Dich vom Putzdienst ausgenommen'
                      f'{" bis " + putz.tag_text(x["cleaning_exempt_until"]) if x.get("cleaning_exempt_until") else ""}'

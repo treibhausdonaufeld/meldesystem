@@ -233,6 +233,20 @@ def test_ueberfaellig_erinnerung_verpasst(haus):
     assert putz.statistik()['personen'][0]['verpasst'] == 1
 
 
+def test_erinnerung_am_vortag(haus):
+    woechentlich()
+    putz.planen()
+    d = putz.dienste()[0]
+    pid = d['person_id']
+    vortag = putz.tag(d['due']) - __import__('datetime').timedelta(days=1)
+    haus.auf(datetime(vortag.year, vortag.month, vortag.day, 8))
+    assert putz.vortag_erinnern() == 0  # nicht eingestellt
+    putz.vortag_setzen(P(pid), True)
+    vorher = len(putz_nachrichten(pid))
+    assert putz.vortag_erinnern() == 1 and putz.vortag_erinnern() == 0
+    assert len(putz_nachrichten(pid)) == vorher + 1
+
+
 def test_ueberfaellig_noch_erledigen(haus):
     woechentlich()
     putz.planen()
@@ -418,7 +432,7 @@ async def test_seiten(user: User, haus) -> None:
     await user.should_see('Boden wischen')
     app.storage.user['dev_uid'] = 'aylin'
     for pfad, text in [('/putzen', 'Meine Putzdienste'), ('/putzen/alle', 'Boden wischen'), (f'/putzen/dienst/{d["id"]}', 'Was ist zu tun?'),
-                       ('/putzen/raeume', 'Waschküche'), ('/putzen/profil', 'Kann ich nicht'), ('/putzen/material', 'Einkaufsliste'),
+                       ('/putzen/raeume', 'Waschküche'), ('/putzen/profil', 'Am Tag vor der Fälligkeit erinnern'), ('/putzen/material', 'Einkaufsliste'),
                        ('/putzen/statistik', 'Wer hat wann was geputzt'), ('/putzen/meldungen', 'Keine offenen Putzmeldungen'),
                        ('/putzen/koordination', 'Sperrzeiten'), ('/neu', 'Putzbedarf')]:
         await user.open(pfad)

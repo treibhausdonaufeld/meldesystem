@@ -166,6 +166,8 @@ ALTER TABLE persons ADD COLUMN cleaning_exempt_until TEXT;
 ALTER TABLE persons ADD COLUMN cleaning_exempt_by TEXT;
 ALTER TABLE persons ADD COLUMN cleaning_pause_from TEXT;
 ALTER TABLE persons ADD COLUMN cleaning_pause_until TEXT;
+ALTER TABLE persons ADD COLUMN cleaning_remind_eve INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cleaning_duties ADD COLUMN eve_reminded INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tickets ADD COLUMN kind TEXT NOT NULL DEFAULT 'schaden';
 """
 

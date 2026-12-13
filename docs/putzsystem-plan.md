@@ -3,7 +3,11 @@
 Erweiterung des Meldesystems um ein Putzsystem: Raumgruppen erfassen Putztätigkeiten für ihre Räume, das System
 verteilt sie zufällig (mit Vorlieben) auf alle Mitglieder, erinnert per Matrix und führt Statistik.
 
-Stand: abgestimmt (13.12.2026), noch kein Code. Entscheidungen und offene Fragen stehen am Ende.
+Stand: abgestimmt und umgesetzt (13.12.2026): `meldesystem/putz.py`, `meldesystem/ui/putzen.py`, Migration
+`m0009_putzsystem`, Tests in `tests/test_putzsystem.py`. Entscheidungen stehen am Ende.
+
+Abweichend von den Schritten unten liegt die Fachlogik in `putz.py` (statt `store_putz.py`), die Matrix-Texte direkt
+dort (statt in `texts.py`), und alles kam in einem PR.
 
 **Koordination und Verwaltung:** Gruppe **UG Reinigung** (in diesem Dokument „UG Reinigung“ oder „Koordination“).
 

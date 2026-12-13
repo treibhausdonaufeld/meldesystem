@@ -512,11 +512,12 @@ def fenster(t: dict, geplant: date) -> tuple[date, date]:
 
 
 def grenzen(t: dict, geplant: date, faellig: date) -> tuple[date, date]:
-    """(überfällig ab, verpasst ab): überfällig nach 50 % der Zeit bis zum nächsten Termin, verpasst beim nächsten Termin."""
+    """(überfällig ab, verpasst ab): überfällig nach PUTZ_UEBERFAELLIG_ANTEIL (50 %) der Zeit bis zum nächsten Termin,
+    verpasst beim nächsten Termin."""
     nxt = naechster_termin(t, geplant)
     schluss = fenster(t, nxt)[1] if nxt else faellig + timedelta(days=14)
     spanne = max(2, (schluss - faellig).days)
-    return faellig + timedelta(days=max(1, spanne // 2)), faellig + timedelta(days=spanne)
+    return faellig + timedelta(days=max(1, int(spanne * settings.putz_ueberfaellig_anteil))), faellig + timedelta(days=spanne)
 
 
 # ---------- Sperrzeiten ----------
@@ -920,6 +921,30 @@ def erinnern() -> int:
     return n
 
 
+def vortag_setzen(p: dict, an: bool) -> None:
+    """Profil: Erinnerung am Vortag eines Dienstes (bzw. am letzten Tag des Fensters) ein/aus."""
+    get_db().x('UPDATE persons SET cleaning_remind_eve=? WHERE id=?', (1 if an else 0, p['id']))
+    store.bump()
+
+
+def vortag_erinnern() -> int:
+    """Wer es im Profil eingestellt hat, bekommt am Tag vor der Fälligkeit eine Erinnerung (zur eingestellten Uhrzeit)."""
+    jetzt = datetime.fromtimestamp(domain.jetzt())
+    if jetzt.hour < einstellungen()['erinnerung_uhrzeit']:
+        return 0
+    morgen = iso(heute() + timedelta(days=1))
+    n = 0
+    with get_db().tx():
+        for d in dienste("WHERE d.status='geplant' AND d.minga_id IS NULL AND d.person_id IS NOT NULL AND d.due=? AND d.eve_reminded=0 "
+                         "AND d.person_id IN (SELECT id FROM persons WHERE cleaning_remind_eve=1)", (morgen,)):
+            _nachricht(d['person_id'], f'Morgen fällig: {d["title"]}',
+                       f'🧹 Erinnerung: {_dienst_text(d)} ist morgen ({tag_text(d["due"])}) fällig. {link_dienst(d["id"])}')
+            get_db().x('UPDATE cleaning_duties SET eve_reminded=1 WHERE id=?', (d['id'],))
+            _ereignis(d['id'], ABSENDER, 'erinnert', f'Erinnerung am Vortag an {d["person_name"]}.')
+            n += 1
+    return n
+
+
 def gruppen_rueckfall() -> int:
     """An eine Gruppe vergeben und niemand übernimmt: nach PUTZ_GRUPPE_TAGE zurück an die UG Reinigung."""
     grenze = domain.jetzt() - einstellungen()['gruppe_tage'] * domain.TAG
@@ -948,6 +973,7 @@ def hintergrund() -> dict:
     aus['verpasst'] = schliessen()
     aus['rueckfall'] = gruppen_rueckfall()
     aus['erinnert'] = erinnern()
+    aus['vortag'] = vortag_erinnern()
     return aus
 
 

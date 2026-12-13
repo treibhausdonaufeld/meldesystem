@@ -5,7 +5,7 @@ Internes Meldesystem für Schäden und Störungen im Haus: Mitglieder melden üb
 den ganzen Verlauf jeder Meldung an einem Ort, samt der automatisch zugeordneten Antworten der HV.
 
 - **Konzept und Stand:** [KONZEPT.md](KONZEPT.md)
-- **Plan Putzsystem (Entwurf):** [docs/putzsystem-plan.md](docs/putzsystem-plan.md)
+- **Putzsystem:** [docs/putzsystem-plan.md](docs/putzsystem-plan.md) (Plan, Entscheidungen, Umsetzung)
 - **Übergabe für die Nextcloud-Admins (älterer Stand):** [docs/Uebergabe-Nextcloud.pdf](docs/Uebergabe-Nextcloud.pdf)
 
 ## Aufbau
@@ -25,13 +25,14 @@ Postfach der Hausmeisterei               └── IMAP rein, SMTP raus, Versand
 | --- | --- |
 | `meldesystem/__main__.py`, `main.py` | Start (`python -m meldesystem`) |
 | `meldesystem/main.py` | Dateien, Email-Eingang per HTTP, Gesundheitsprüfung, Hintergrundaufgaben |
-| `meldesystem/ui/` | Oberfläche: `theme.py` (Farben, Schrift, Logo, hell/dunkel), `layout.py`, `mieter.py`, `meldung.py`, `hm.py` |
+| `meldesystem/ui/` | Oberfläche: `theme.py` (Farben, Schrift, Logo, hell/dunkel), `layout.py`, `mieter.py`, `meldung.py`, `hm.py`, `putzen.py` (Putzsystem) |
 | `meldesystem/store.py` | Fachlogik: Personen, Räume und Zuständigkeit, Meldungen, Sichtbarkeit, Verlauf, HV-Emails, Zuordnung der Antworten |
+| `meldesystem/putz.py` | Putzsystem: Tätigkeiten, Termine, gewichtete Verteilung, Ablehnen/Übernehmen, Erinnerungen, Putzmeldungen, Minga, Material und Lager, Statistik |
 | `meldesystem/texts.py` | Textvorschläge (drei Tonarten) für Emails und Nachrichten, Zusammenfassung des Verlaufs |
 | `meldesystem/mailer.py` | SMTP-Versand mit Faden-Kopfzeilen, IMAP-Abruf und Zuordnung eingehender Emails |
 | `meldesystem/matrix.py` | Matrix-Bot |
 | `meldesystem/org.py` | Mitglieder, Gruppen und Raum-Zuständigkeit aus `log.treibhausdonaufeld.at` |
-| `meldesystem/worker.py` | Versand, Nachfragen an MieterInnen, Info über geänderte Dringlichkeit |
+| `meldesystem/worker.py` | Versand, Nachfragen an MieterInnen, Info über geänderte Dringlichkeit, Putzplan und Putz-Erinnerungen |
 | `meldesystem/db.py`, `migrations/` | SQLite-Zugriff und Migrationen |
 | `meldesystem/sentry.py` | Fehlerberichte an Sentry (nur mit `SENTRY_DSN`) |
 | `meldesystem/config.py` | Einstellungen aus Umgebungsvariablen (siehe `.env.example`) |
