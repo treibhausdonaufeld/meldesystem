@@ -337,8 +337,8 @@ Matrix bevorzugt, ohne Matrix-ID Email. Nachtruhe wird über `nicht_vor` beachte
 | an Gruppe vergeben | in den Kanal der Gruppe: „Wer übernimmt …? <Link>“ |
 | Minga verteilt | Direktnachricht mit den eigenen Aufgaben und Ankündigung in den Gruppen-Kanälen |
 
-**Erinnerungen** (`putz_erinnern()` in der Schleife): sobald ein Dienst überfällig ist (`overdue_at`), dann alle
-`PUTZ_ERINNERUNG_TAGE` Tage bis zum Schließen. Danach wird er als verpasst geschlossen (siehe oben).
+**Erinnerungen** (`putz_erinnern()` in der Schleife): sobald ein Dienst überfällig ist (`overdue_at`), dann
+**täglich** bis zum Schließen (einmal am Tag, zur Uhrzeit `PUTZ_ERINNERUNG_UHRZEIT`, nie in der Nachtruhe). Danach wird er als verpasst geschlossen (siehe oben).
 Optional (eigene Einstellung im Profil): Erinnerung am Vortag.
 
 Die Texte kommen in `texts.py`, wie die bestehenden Nachrichten.
@@ -392,7 +392,7 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 | `PUTZ_ENABLED` | `true` | Putzsystem ein/aus |
 | `PUTZ_VORLAUF_TAGE` | `7` | Mindestabstand zwischen Eintragung und Fälligkeit |
 | `PUTZ_HORIZONT_TAGE` | `14` | wie weit im Voraus geplant wird |
-| `PUTZ_ERINNERUNG_TAGE` | `3` | Abstand der Erinnerungen bei Überfälligkeit |
+| `PUTZ_ERINNERUNG_UHRZEIT` | `18` | Stunde der täglichen Erinnerung bei Überfälligkeit |
 | `PUTZ_UEBERFAELLIG_ANTEIL` | `0.5` | überfällig nach diesem Anteil der Zeit bis zum nächsten Termin |
 | `PUTZ_GRUPPE_TAGE` | `3` | an eine Gruppe vergeben: so lange, bis es zurück an die UG Reinigung geht |
 | `PUTZ_GROUPS` | `UG Reinigung` | Gruppe(n) der Koordination und Verwaltung |
@@ -440,6 +440,7 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 19. Neue Tätigkeiten sind **sofort aktiv**, ohne Freigabe.
 20. Gemeinschaftsräume ohne Gruppe: standardmäßig **UG Reinigung**.
 21. **Lagerbestand** für Putzmaterial; Mitglieder können **fehlendes Material melden**.
+22. Überfällige Dienste: Erinnerung **täglich** bis zum Schließen.
 
 ## Offene Fragen
 
