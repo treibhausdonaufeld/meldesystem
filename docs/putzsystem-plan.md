@@ -48,6 +48,12 @@ Stand: Entwurf zur Abstimmung, noch kein Code. Entscheidungen und offene Fragen 
 Neu ist eine Funktion `store.raeume_als_mitglied(pid)`: alle Räume, deren Gruppen (`room_groups`) die Person als
 Mitglied hat (beliebige Rolle). Das bestehende `raeume_von()` liefert nur Räume, für die jemand Ansprechperson ist.
 
+**Org-API (`org.py`):** Zusätzlich zum bisherigen Abgleich ruft `org.py` `GET /api/v1/members?authentik_group=Mitglieder`
+ab und setzt bei diesen Personen `persons.member_kind='mitglied'`, bei allen anderen `''`
+(Gruppenname einstellbar: `PUTZ_MITGLIEDER_GRUPPE`, Standard `Mitglieder`). Nur sie kommen in den Putz-Pool. Liefert die
+API den Filter nicht (Antwort gleich der ungefilterten Liste oder Fehler), bleibt der bisherige Stand und es gibt eine
+Warnung im Log. Gemeinschaftsräume liefert schon heute `GET /api/v1/rooms` (`kind=community`).
+
 ## Datenmodell (Migration `m0009_putzsystem.py`)
 
 ```sql
@@ -58,7 +64,6 @@ CREATE TABLE materials (
     unit TEXT NOT NULL DEFAULT 'Stück',         -- Stück | Flasche | Rolle | Packung
     stock INTEGER,                              -- Bestand (NULL = wird nicht gezählt)
     min_stock INTEGER,                          -- darunter: auf die Einkaufsliste
-    location TEXT NOT NULL DEFAULT '',          -- "Putzkammer EG"
     state TEXT NOT NULL DEFAULT 'ok',           -- ok | knapp | leer | kaputt (aus Meldungen und Bestand)
     active INTEGER NOT NULL DEFAULT 1,
     created_by TEXT REFERENCES persons(id) ON DELETE SET NULL,
@@ -70,7 +75,7 @@ CREATE TABLE material_stock_events (            -- jede Bestandsänderung, nur e
     at REAL NOT NULL,
     person_id TEXT REFERENCES persons(id) ON DELETE SET NULL,
     delta INTEGER NOT NULL,                     -- +6 eingekauft, -1 verbraucht, oder Inventur
-    kind TEXT NOT NULL,                         -- eingekauft | verbraucht | inventur
+    kind TEXT NOT NULL,                         -- eingekauft | verbraucht | inventur (nur UG Reinigung)
     note TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE material_reports (                 -- „fehlt / leer / kaputt“ von Mitgliedern
@@ -79,7 +84,6 @@ CREATE TABLE material_reports (                 -- „fehlt / leer / kaputt“ v
     person_id TEXT REFERENCES persons(id) ON DELETE SET NULL,
     at REAL NOT NULL,
     problem TEXT NOT NULL,                      -- fehlt | leer | kaputt
-    location TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'offen',       -- offen | erledigt
     done_by TEXT REFERENCES persons(id) ON DELETE SET NULL,
@@ -90,13 +94,15 @@ CREATE TABLE cleaning_tasks (                   -- Putztätigkeit eines Raums
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     room TEXT NOT NULL REFERENCES rooms(name) ON DELETE CASCADE ON UPDATE CASCADE,
     title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',       -- kurz, was zu tun ist
+    instructions TEXT NOT NULL DEFAULT '',      -- ausführliche Anleitung (Markdown): Schlüssel, Mittel, Reihenfolge
     minutes INTEGER NOT NULL,                   -- geschätzte Dauer
     freq TEXT NOT NULL DEFAULT 'interval',      -- interval | weekly | monthly | minga | once
     interval_days INTEGER,                      -- interval: alle N Tage
     weekday INTEGER,                            -- weekly: 0 = Montag … 6 = Sonntag
     every_weeks INTEGER NOT NULL DEFAULT 1,     -- weekly: jede / jede 2. / … Woche
     month_rule TEXT,                            -- monthly: 'any' (irgendwann im Monat) | 'day:15' | 'first:4' (erster Freitag) | 'last:4'
+    window TEXT NOT NULL DEFAULT 'tag',         -- tag (fester Tag) | woche (Mo–So, fällig Sonntag) | monat
     ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL ON UPDATE CASCADE,  -- aus einer Putzmeldung entstanden
     active INTEGER NOT NULL DEFAULT 1,          -- deaktivieren statt löschen (Statistik bleibt)
     created_by TEXT REFERENCES persons(id) ON DELETE SET NULL,
@@ -138,7 +144,7 @@ CREATE TABLE cleaning_duties (                  -- ein konkreter Putzdienst
     ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL ON UPDATE CASCADE, -- einmaliger Dienst aus einer Putzmeldung
     due TEXT NOT NULL,                          -- Fälligkeitstag JJJJ-MM-TT (bei 'monthly any': letzter Tag des Monats)
     earliest TEXT,                              -- frühestens ab (Zeitfenster, z. B. Monatsanfang)
-    status TEXT NOT NULL DEFAULT 'geplant',     -- geplant | erledigt | verpasst | ausgefallen (Minga abgeschlossen)
+    status TEXT NOT NULL DEFAULT 'geplant',     -- geplant | erledigt | beanstandet | verpasst | ausgefallen (Minga abgeschlossen)
     overdue_at TEXT,                            -- ab hier überfällig: due + 50 % des Abstands zum nächsten Termin
     close_at TEXT,                              -- hier als verpasst geschlossen: nächster planmäßiger Termin
     assigned_at REAL,
@@ -161,12 +167,40 @@ CREATE TABLE cleaning_declines (                -- wer hat abgelehnt (bekommt de
     PRIMARY KEY (duty_id, person_id)
 );
 
+CREATE TABLE cleaning_task_files (              -- Fotos und Dateien zur Anleitung einer Tätigkeit
+    task_id INTEGER NOT NULL REFERENCES cleaning_tasks(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL REFERENCES files(id),
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    uploaded_by TEXT REFERENCES persons(id) ON DELETE SET NULL,
+    at REAL NOT NULL,
+    PRIMARY KEY (task_id, file_id)
+);
+
+CREATE TABLE cleaning_duty_comments (           -- Kommentare und Beanstandungen zu einem Dienst
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    duty_id INTEGER NOT NULL REFERENCES cleaning_duties(id) ON DELETE CASCADE,
+    person_id TEXT REFERENCES persons(id) ON DELETE SET NULL,
+    at REAL NOT NULL,
+    text TEXT NOT NULL,
+    failed INTEGER NOT NULL DEFAULT 0           -- 1 = „nicht ordentlich erledigt“
+);
+
+CREATE TABLE cleaning_blackouts (               -- Sperrzeiten ohne Putzplan (Weihnachten, Sommerpause)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    date_from TEXT NOT NULL,                    -- JJJJ-MM-TT
+    date_until TEXT NOT NULL,
+    created_by TEXT REFERENCES persons(id) ON DELETE SET NULL,
+    created REAL NOT NULL
+);
+
 CREATE TABLE cleaning_duty_events (             -- Verlauf je Dienst, nur ergänzen
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     duty_id INTEGER NOT NULL REFERENCES cleaning_duties(id) ON DELETE CASCADE,
     at REAL NOT NULL,
     who TEXT NOT NULL,
-    kind TEXT NOT NULL,                         -- eingetragen | abgelehnt | weitergegeben | erinnert | erledigt | umverteilt
+    kind TEXT NOT NULL,                         -- eingetragen | abgelehnt | übernommen | erinnert | erledigt | beanstandet | umverteilt
     text TEXT NOT NULL DEFAULT ''
 );
 
@@ -185,7 +219,7 @@ ALTER TABLE persons ADD COLUMN cleaning_exempt_by TEXT;      -- wer aus der UG R
 ALTER TABLE persons ADD COLUMN cleaning_pause_from TEXT;     -- selbst gesetzte Pause (JJJJ-MM-TT)
 ALTER TABLE persons ADD COLUMN cleaning_pause_until TEXT;
 
-ALTER TABLE persons ADD COLUMN member_kind TEXT NOT NULL DEFAULT '';  -- aus der Org-API, z. B. 'voll' (API wird erweitert)
+ALTER TABLE persons ADD COLUMN member_kind TEXT NOT NULL DEFAULT '';  -- 'mitglied' = in authentik-Gruppe „Mitglieder“
 
 ALTER TABLE tickets ADD COLUMN kind TEXT NOT NULL DEFAULT 'schaden';  -- schaden | putz
 ```
@@ -202,15 +236,21 @@ Neue Aufgabe `putz_planen()` in `worker.schleife()`, läuft höchstens einmal pr
 - `interval`: nächster Termin = letzter Dienst (erledigt oder geplant) + `interval_days`; gibt es noch keinen,
   heute + Vorlauf
 - `weekly`: nächster passender Wochentag (bei `every_weeks > 1` im richtigen Wochenabstand zum letzten Dienst)
-- `monthly`: `day:15` = am 15., `first:4`/`last:4` = erster/letzter Freitag; `any` = Zeitfenster ganzer Monat
-  (`earliest` = 1., `due` = Monatsletzter), die Person putzt irgendwann im Monat
+- `monthly`: `day:15` = am 15., `first:4`/`last:4` = erster/letzter Freitag; `any` (Voreinstellung) = Zeitfenster
+  ganzer Monat (`earliest` = 1., `due` = Monatsletzter), die Person putzt irgendwann im Monat
+- **Zeitfenster** (`window`): wöchentliche und 14-tägige Tätigkeiten haben standardmäßig das Fenster „diese Woche“
+  (`earliest` = Montag, `due` = Sonntag); „fester Tag“ ist wählbar, wenn es auf den Tag ankommt (z. B. Mülltonnen am
+  Freitag). Erledigt werden kann ab `earliest`, überfällig und verpasst rechnen ab `due`.
+- **Sperrzeiten:** fällt ein Termin (bzw. das ganze Fenster) in eine Sperrzeit der UG Reinigung, wird er ausgelassen;
+  der nächste Termin kommt regulär nach der Sperrzeit. Wird eine Sperrzeit nachträglich angelegt, werden schon
+  eingetragene Dienste darin abgesagt (Matrix-Info an die Personen).
 - Termine werden bis zum **Planungshorizont** (Standard 14 Tage) angelegt, aber **nie näher als der Vorlauf**
   (`PUTZ_VORLAUF_TAGE`, Standard 7): ein Dienst ist frühestens 7 Tage nach der Eintragung fällig
 - je Tätigkeit höchstens ein noch nicht fälliger Dienst; der vorige darf noch offen (überfällig) sein, bis er beim
   nächsten Termin als verpasst geschlossen wird – so stauen sich keine Dienste
 
-**Wer kommt in Frage:** alle aktiven **Vollmitglieder** des Hauses (`persons.source='org'`, `active=1`,
-`member_kind='voll'` sobald die Org-API das liefert; bis dahin alle aktiven Mitglieder), unabhängig von der Raumgruppe;
+**Wer kommt in Frage:** alle aktiven **Mitglieder** des Hauses (`persons.source='org'`, `active=1`,
+`member_kind='mitglied'`, also authentik-Gruppe „Mitglieder“), unabhängig von der Raumgruppe; neue Mitglieder sofort;
 nicht ausgenommen (oder Ausnahme abgelaufen), nicht pausiert am Fälligkeitstag, ohne Ablehnung für genau diesen Dienst,
 ohne „nicht“-Eintrag für Tätigkeit, Raum oder benötigtes Material.
 
@@ -229,6 +269,8 @@ vorliebe = 1 + 1.0 × (Material der Tätigkeit ist bevorzugt)
 - Fairness sorgt dafür, dass sich die Minuten über die Zeit angleichen; Vorlieben verschieben nur die
   Wahrscheinlichkeit, niemand bekommt *nur* seine Lieblingsarbeit oder wird verschont.
 - Pro Person höchstens ein Dienst am selben Tag (sonst nächste Person).
+- Neue Mitglieder sind sofort im Pool. Damit sie nicht gleich alles bekommen, zählen für die Wochen vor ihrem Eintritt
+  die Durchschnittsminuten (neutraler Start).
 - Faktoren als Konstanten in `domain.py`, damit sie nach den ersten Wochen leicht nachjustiert werden können.
 - Zufall über `random.Random`, in Tests mit festem Startwert.
 
@@ -268,6 +310,20 @@ due ─────────── overdue_at ──────────�
 - Tätigkeiten ohne nächsten Termin (einmalig aus Putzmeldung): überfällig nach 50 % der Zeit zwischen Vergabe und
   Fälligkeit nach der Fälligkeit, verpasst nach der doppelten Zeit; dann zurück an die UG Reinigung.
 - Der nächste Termin der Tätigkeit rechnet ab dem Erledigt-Tag (nicht ab dem geplanten Tag).
+
+## Übernehmen und Zuteilen
+
+- **Kein eigener Tausch:** jede Person kann jeden offenen Dienst einer anderen Person von sich aus **übernehmen**
+  („Übernehmen“); die bisher eingetragene Person bekommt eine Info und ist frei.
+- Andere Personen **zuteilen** kann nur die UG Reinigung (in `/putzen/koordination`), Mitglieder nicht.
+
+## Kontrolle: Kommentare und Beanstandung
+
+- Zu jedem Dienst können die **UG Reinigung** und die **Mitglieder der Raumgruppe** des Raums kommentieren
+  (z. B. „Bitte auch hinter dem Kühlschrank“).
+- Sie können einen erledigten Dienst als **„nicht ordentlich erledigt“** markieren (mit Kommentar, Status
+  `beanstandet`). Die Person, die ihn erledigt hat, bekommt eine Matrix-Nachricht mit dem Kommentar.
+- Kommentare und Beanstandungen sind für alle sichtbar (Transparenz) und stehen im Verlauf des Dienstes.
 - Weicht die korrigierte Dauer mehrmals deutlich von der Schätzung ab, zeigt die Tätigkeitsseite den Mittelwert als
   Vorschlag zum Anpassen (keine automatische Änderung).
 
@@ -311,11 +367,12 @@ due ─────────── overdue_at ──────────�
 
 ## Material und Lager
 
-- **Lager:** je Material Ort, Einheit, Bestand und Mindestbestand (bei Geräten nur Zustand). Die UG Reinigung pflegt
-  den Bestand (eingekauft, Inventur); alle können „1 verbraucht“ antippen. Jede Änderung steht in
-  `material_stock_events`.
+- **Ein zentrales Lager:** die **Viertelkammer** (ein Raum aus der Raumliste; einstellbar in der App, Startwert
+  `PUTZ_LAGER_RAUM=Viertelkammer`). Je Material Einheit, Bestand und Mindestbestand (bei Geräten nur Zustand).
+- Den Bestand pflegt **die UG Reinigung** (eingekauft, verbraucht, Inventur); jede Änderung steht in
+  `material_stock_events`. Kostenersatz und Belege sind **nicht** Teil dieser App.
 - **Fehlendes Material melden:** überall, wo Material angezeigt wird (Dienst, Tätigkeit, Materialliste), ein Knopf
-  **„Fehlt / leer / kaputt“** mit optionalem Ort und Notiz. Mehrere Meldungen zum selben Material werden gebündelt.
+  **„Fehlt / leer / kaputt“** mit optionaler Notiz. Mehrere Meldungen zum selben Material werden gebündelt.
   Matrix-Hinweis an die UG Reinigung.
 - **Einkaufsliste** für die UG Reinigung: alles unter Mindestbestand oder als leer/fehlt gemeldet; „Eingekauft“
   erhöht den Bestand und erledigt die Meldungen.
@@ -350,10 +407,10 @@ Die Texte kommen in `texts.py`, wie die bestehenden Nachrichten.
 | Wer | Darf |
 | --- | --- |
 | alle Mitglieder | alle Dienste sehen; eigene ablehnen; jeden Dienst übernehmen oder als erledigt melden; Vorlieben im Profil; sich selbst pausieren; Putzbedarf melden; fehlendes Material melden, Verbrauch eintragen; die ganze Statistik sehen; Material anlegen |
-| Mitglieder einer Raumgruppe | Tätigkeiten der Gemeinschaftsräume dieser Gruppe anlegen, bearbeiten, deaktivieren (sofort aktiv, ohne Freigabe) |
-| **UG Reinigung** (`PUTZ_GROUPS`, Standard `UG Reinigung`, Untergruppen eingeschlossen wie bei der Hausmeisterei) | alles oben für alle Räume, Räume ohne Gruppe sind standardmäßig ihre; Ausnahmen setzen; Minga anlegen/aktivieren/abschließen; Dienste umverteilen; Putzmeldungen bearbeiten; Material zusammenführen/ausblenden, Bestand pflegen, Einkaufsliste; unvergebene und überfällige Dienste sehen |
+| Mitglieder einer Raumgruppe | Tätigkeiten der Gemeinschaftsräume dieser Gruppe anlegen, bearbeiten, deaktivieren (sofort aktiv, ohne Freigabe), mit Anleitung und Fotos; Dienste dieser Räume kommentieren und beanstanden |
+| **UG Reinigung** (`PUTZ_GROUPS`, Standard `UG Reinigung`, Untergruppen eingeschlossen wie bei der Hausmeisterei) | alles oben für alle Räume, Räume ohne Gruppe sind standardmäßig ihre; Ausnahmen setzen; Sperrzeiten; Minga anlegen/aktivieren/abschließen; Dienste Personen zuteilen und umverteilen; Dienste kommentieren und beanstanden; Putzmeldungen bearbeiten; Material zusammenführen/ausblenden, Bestand pflegen, Einkaufsliste; unvergebene und überfällige Dienste sehen |
 
-- **Pause** (selbst): „Ich putze nicht von … bis …“, z. B. Urlaub, Krankheit. Bereits eingetragene Dienste in der Pause
+- **Pause** (selbst, höchstens 12 Wochen am Stück): „Ich putze nicht von … bis …“, z. B. Urlaub, Krankheit. Bereits eingetragene Dienste in der Pause
   werden beim Setzen automatisch weitergegeben (wie Ablehnen).
 - **Ausnahme** (nur UG Reinigung): mit Grund, optional befristet; wird im Profil der Person angezeigt.
 - Prüfung über `store.ist_putz_admin(p)`, gleiche Logik wie `ist_hm()` mit `PUTZ_GROUPS`.
@@ -366,15 +423,16 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 | --- | --- |
 | `/` (Startseite) | Karte **„Anstehende Putzdienste“** oben, nur die eigenen: nächste Dienste mit Raum, Tätigkeit, Fälligkeit, Dauer, Material; Knöpfe „Erledigt“ und „Kann ich nicht“. Überfällige rot markiert. Link „Alle offenen Dienste“. |
 | `/putzen/alle` | **Alle offenen Dienste** im Haus (Filter Raum, Tätigkeit, Person, unverteilt/überfällig), mit „Übernehmen“ und „Hab ich gemacht“ |
+| `/putzen/dienst/<id>` | ein Dienst: Tätigkeit mit Anleitung und Fotos, Material (mit Lagerort Viertelkammer und Zustand), Verlauf, Kommentare, Beanstandung |
 | `/putzen/material` | Materialliste mit Ort, Bestand, Zustand; „Fehlt / leer / kaputt“ melden; für die UG Reinigung Bestand pflegen und Einkaufsliste |
 | `/putzen` | Meine Putzdienste: anstehend, überfällig, erledigt (letzte 3 Monate); offene Minga mit „Ich bin dabei“ |
-| `/putzen/raeume` | Meine Gemeinschaftsräume (über Gruppenmitgliedschaft; für die UG Reinigung alle, auch die ohne Gruppe) mit ihren Tätigkeiten; Formular zum Anlegen/Bearbeiten (Titel, Beschreibung, Dauer in Minuten, Häufigkeit: „alle __ Tage“ / „jeden __ (Wochentag), jede __ Woche“ / „einmal im Monat (irgendwann / am __. / am ersten/letzten __)“ / „Minga“, Material als Mehrfachauswahl mit „+ neues Material“) |
+| `/putzen/raeume` | Meine Gemeinschaftsräume (über Gruppenmitgliedschaft; für die UG Reinigung alle, auch die ohne Gruppe) mit ihren Tätigkeiten; Formular zum Anlegen/Bearbeiten (Titel, Beschreibung, ausführliche Anleitung, Fotos, Dauer in Minuten, Häufigkeit: „alle __ Tage“ / „jeden __ (Wochentag), jede __ Woche“ / „einmal im Monat (irgendwann / am __. / am ersten/letzten __)“ / „Minga“, Material als Mehrfachauswahl mit „+ neues Material“) |
 | `/putzen/profil` | Vorlieben „gern“ und „kann ich nicht“ für Material, Räume, Tätigkeiten (Mehrfachauswahl); Pause von/bis; Erinnerung am Vortag; Anzeige einer Ausnahme |
 | `/neu` | zusätzlich Wahl „Putzbedarf“ (siehe Putzmeldung) |
 | `/putzen/minga/<id>` | Minga-Tag: alle Dienste, nehmen, tauschen, abhaken (handytauglich) |
 | `/putzen/statistik` | siehe unten |
 | `/putzen/meldungen` | nur UG Reinigung: Putzmeldungen mit den drei Entscheidungen |
-| `/putzen/koordination` | nur UG Reinigung: Ausnahmen, Pausen-Übersicht, Minga, unvergebene/überfällige Dienste, Umverteilen, Material; **Einstellungen** (Uhrzeit der Erinnerung, später weitere Werte wie Vorlauf und Horizont) |
+| `/putzen/koordination` | nur UG Reinigung: Ausnahmen, Pausen-Übersicht, Sperrzeiten, Minga, unvergebene/überfällige Dienste, Zuteilen/Umverteilen, Material und Lager; **Einstellungen** (Uhrzeit der Erinnerung, Lagerraum, später weitere Werte wie Vorlauf und Horizont) |
 
 ## Statistik (`/putzen/statistik`)
 
@@ -382,7 +440,8 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 - **Wer hat wann was geputzt:** Liste aller erledigten Dienste (Datum, Person, Raum, Tätigkeit, Dauer).
 - **Summen:** Gesamtdauer je Person, je Raum, je Tätigkeit (Tabelle + Balken), dazu Anzahl Dienste.
 - **Für alle sichtbar**, mit Namen.
-- Zusätzlich: verpasste und abgelehnte Dienste je Person, Ausgenommene und Pausierende gekennzeichnet, damit die
+- **Minga** zählt voll in die Zeit, wird aber zusätzlich getrennt ausgewiesen (Spalte/Filter „davon Minga“).
+- Zusätzlich: verpasste, beanstandete und abgelehnte Dienste je Person, Ausgenommene und Pausierende gekennzeichnet, damit die
   Summen fair lesbar sind.
 - CSV-Export (wie bei den Gewerken).
 - Abfragen direkt in SQL über `cleaning_duties` mit `status='erledigt'`, Dauer = `COALESCE(minutes, task.minutes)`.
@@ -398,15 +457,17 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 | `PUTZ_UEBERFAELLIG_ANTEIL` | `0.5` | überfällig nach diesem Anteil der Zeit bis zum nächsten Termin |
 | `PUTZ_GRUPPE_TAGE` | `3` | an eine Gruppe vergeben: so lange, bis es zurück an die UG Reinigung geht |
 | `PUTZ_GROUPS` | `UG Reinigung` | Gruppe(n) der Koordination und Verwaltung |
-| `PUTZ_PAUSE_MAX_WOCHEN` | `12` | längste selbst gesetzte Pause (offene Frage) |
+| `PUTZ_PAUSE_MAX_WOCHEN` | `12` | längste selbst gesetzte Pause |
+| `PUTZ_MITGLIEDER_GRUPPE` | `Mitglieder` | authentik-Gruppe der Personen im Putz-Pool (Filter der Org-API) |
+| `PUTZ_LAGER_RAUM` | `Viertelkammer` | Startwert für den Lagerraum (danach in der App änderbar) |
 
 ## Umsetzung in Schritten (je ein PR)
 
-1. **Datenmodell und Tätigkeiten:** Migration `m0009_putzsystem`, `store_putz.py` (Fachlogik getrennt von `store.py`,
+1. **Datenmodell und Tätigkeiten:** Migration `m0009_putzsystem`, Mitglieder-Filter in `org.py`, Anleitung und Fotos, `store_putz.py` (Fachlogik getrennt von `store.py`,
    das schon groß ist), Seite `/putzen/raeume` mit Material-Auswahl, Tests für Rechte und Migration.
-2. **Profil, Pause und Ausnahmen:** `/putzen/profil` (gern / kann ich nicht), Ausnahmen in `/putzen/koordination`, `ist_putz_admin()`.
+2. **Profil, Pause, Ausnahmen und Sperrzeiten:** `/putzen/profil` (gern / kann ich nicht), Ausnahmen in `/putzen/koordination`, `ist_putz_admin()`.
 3. **Planer und Startseite:** `putz_planen()` mit allen Häufigkeiten, gewichtete Verteilung, Ablehnen/Weitergeben,
-   Überfällig/verpasst, Erledigt-Dialog, Karte auf `/`, `/putzen`, `/putzen/alle`. Tests mit festem Zufall und gestellter Uhr (Vorlauf, Wochentag,
+   Zeitfenster, Sperrzeiten, Überfällig/verpasst, Übernehmen, Kommentare/Beanstandung, Erledigt-Dialog, Karte auf `/`, `/putzen`, `/putzen/alle`. Tests mit festem Zufall und gestellter Uhr (Vorlauf, Wochentag,
    Monatsregeln, Fairness, Ablehnungen, Pause).
 4. **Matrix:** Eintragungs-Nachricht, Erinnerungen, Hinweise an UG Reinigung/Gruppen-Kanal; Texte in `texts.py`.
 5. **Putzmeldung:** Wahl in `/neu`, `/putzen/meldungen`, Umwandeln in Tätigkeit oder einmaligen Dienst.
@@ -444,23 +505,24 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 21. **Lagerbestand** für Putzmaterial; Mitglieder können **fehlendes Material melden**.
 22. Überfällige Dienste: Erinnerung **täglich um 7:00** bis zum Schließen; die Uhrzeit stellt die UG Reinigung in der
     App ein.
+23. „Einmal im Monat“: irgendwann im Monat (Voreinstellung), fester Tag oder bestimmter Wochentag.
+24. Wöchentliche und 14-tägige Dienste haben standardmäßig ein **Zeitfenster** „diese Woche bis Sonntag“.
+25. Die UG Reinigung legt **Sperrzeiten** ohne Putzplan fest.
+26. Neue Mitglieder sind **sofort** im Pool.
+27. **Kein Tausch:** jede Person kann Dienste anderer von sich aus übernehmen; andere zuteilen kann nur die UG Reinigung.
+28. **Pause** höchstens 12 Wochen.
+29. UG Reinigung und die Raumgruppe können Dienste **kommentieren** und als **„nicht ordentlich erledigt“** markieren.
+30. **Minga** zählt voll in die Zeit, wird aber getrennt ausgewiesen.
+31. Tätigkeiten haben **ausführliche Anleitung und Fotos**.
+32. Den **Bestand** pflegt die UG Reinigung; Kostenersatz ist nicht Teil der App.
+33. **Ein zentrales Lager:** die Viertelkammer (ein Raum der Raumliste).
+34. Putz-Pool = Mitglieder aus `GET /api/v1/members?authentik_group=Mitglieder`.
 
 ## Offene Fragen
 
-1. **„Einmal im Monat“:** irgendwann im Monat (Zeitfenster, fällig am Monatsletzten), an einem festen Tag (am 15.)
-   oder an einem bestimmten Wochentag (erster Freitag)? Vorschlag: alle drei anbieten, Voreinstellung „irgendwann“.
-2. **Fälligkeit als Tag oder Zeitfenster?** Soll auch ein wöchentlicher oder 14-tägiger Dienst ein Fenster haben
-   (z. B. „diese Woche bis Sonntag“) statt eines festen Tags?
-3. **Feiertage / Sommerpause:** Soll die UG Reinigung Zeiträume sperren können, in denen nichts geplant wird?
-4. **Neue Mitglieder:** sofort im Pool, und mit welchem Minuten-Stand starten (Vorschlag: Durchschnitt, damit sie
-   nicht gleich alles bekommen)?
-5. **Tauschen:** neben „Kann ich nicht“ und „Übernehmen“ auch ein gezielter Tausch mit Zustimmung der anderen Person?
-6. **Länge der Pause:** Höchstdauer (Vorschlag 12 Wochen)?
-7. **Kontrolle:** Soll jemand (Raumgruppe oder UG Reinigung) erledigte Dienste bemängeln können?
-8. **Minga in der Statistik:** zählt die Zeit gleich wie reguläre Dienste? (Vorschlag: ja, getrennt ausweisbar)
-9. **Anleitung / Fotos** an Tätigkeiten („wo ist der Schlüssel“, „welches Mittel“)?
-10. **Lager:** Wer darf den Bestand ändern – nur die UG Reinigung, oder alle (z. B. „eingekauft“ nach privatem Einkauf
-    mit Kostenersatz)? Braucht es dafür eine Erfassung von Ausgaben/Belegen?
-11. **Mehrere Lagerorte:** Gibt es eine zentrale Putzkammer oder Material in mehreren Räumen (Bestand je Ort)?
-12. **Vollmitglied-Feld:** Wie wird es in der Org-API heißen (z. B. `membership: "full"`), damit `org.py` es gleich
-    richtig übernimmt?
+1. **Beanstandet:** Zählt die Zeit eines beanstandeten Dienstes trotzdem in der Statistik? Und wird die Tätigkeit
+   dann gleich neu fällig (Nachputzen, an wen?) oder erst zum nächsten Termin? Vorschlag: Zeit zählt nicht, die UG
+   Reinigung kann mit einem Klick einen Nachputz-Dienst anlegen.
+2. **Org-API:** In der hochgeladenen OpenAPI-Beschreibung hat `GET /api/v1/members` (noch) keinen Parameter
+   `authentik_group`. Kommt der noch dazu, oder soll das Meldesystem stattdessen ein Feld je Mitglied lesen
+   (z. B. `authentik_groups: [...]`)?
