@@ -1,5 +1,7 @@
 """Beispieldaten zum Ausprobieren (nur ohne Anmeldung, wenn die Datenbank leer ist). ALLE PERSONEN UND MELDUNGEN SIND ERFUNDEN."""
-from . import org, store
+from datetime import date, datetime, timedelta
+
+from . import org, putz, store
 from .db import get_db
 from .domain import TAG, jetzt
 
@@ -84,13 +86,28 @@ MELDUNGEN = [
 HV_ANTWORTEN = ['Die Firma ist beauftragt und meldet sich wegen eines Termins.', 'Ein Techniker kommt am Donnerstag zwischen 8 und 12 Uhr.', 'Wir haben das an den Generalunternehmer weitergegeben und warten auf Antwort.', 'Der Kostenvoranschlag liegt vor, die Freigabe erfolgt diese Woche.', 'Das Ersatzteil ist bestellt, die Lieferzeit beträgt etwa zwei Wochen.']
 ABSCHLUSS = ['Handwerker war da, funktioniert wieder.', 'Ist repariert, danke!', 'Wurde getauscht, alles in Ordnung.', 'Hat sich erledigt.']
 
+# Putztätigkeiten: (Raum, Titel, Minuten, Häufigkeit, Felder, Material, Anleitung)
+PUTZ_TAETIGKEITEN = [
+    ('Waschküche', 'Boden wischen und Flusensiebe leeren', 30, 'weekly', {'weekday': 4}, ['Wischmopp', 'Allzweckreiniger'],
+     'Flusensiebe aller Trockner leeren, Boden kehren, dann feucht wischen. Mopp danach aufhängen.'),
+    ('Gemeinschaftsküche', 'Kühlschrank auswischen', 45, 'monthly', {'month_rule': 'any'}, ['Allzweckreiniger', 'Mikrofasertücher'],
+     'Abgelaufenes entsorgen (Zettel mit Datum hinlegen), Fächer herausnehmen und auswischen.'),
+    ('Gemeinschaftsküche', 'Herd und Arbeitsflächen', 20, 'interval', {'interval_days': 3}, ['Spülmittel', 'Schwämme'], ''),
+    ('Stiegenhaus', 'Stiegenhaus kehren', 40, 'weekly', {'weekday': 0, 'every_weeks': 2}, ['Besen'], 'Von oben nach unten, auch die Absätze.'),
+    ('Werkstatt', 'Werkbänke und Boden', 30, 'weekly', {'weekday': 5}, ['Besen', 'Staubsauger'], 'Späne absaugen, Werkzeug zurück an die Wand.'),
+    ('Bibliothek', 'Staub wischen', 25, 'monthly', {'month_rule': 'first:4'}, ['Mikrofasertücher'], ''),
+    ('Sauna', 'Bänke schrubben', 40, 'weekly', {'weekday': 6}, ['Bürste', 'Essigreiniger'], 'Nur bei ausgeschalteter, kalter Sauna.'),
+    ('Gästezimmer', 'Gästezimmer herrichten', 35, 'interval', {'interval_days': 14}, ['Staubsauger', 'Mikrofasertücher'], 'Bettwäsche in die Waschküche.'),
+    ('Garten', 'Fenster putzen (Minga)', 60, 'minga', {}, ['Fensterabzieher', 'Glasreiniger'], ''),
+]
+
 # Gruppen wie aus log.treibhausdonaufeld.at: (Name, Obergruppe, {Vorname: Rolle})
 # erfundene Gemeinschaftsräume mit Stockwerk, wie sie die Organisations-API liefern würde
 RAEUME = [('Haustür vorne', 0), ('Stiegenhaus', 0), ('Gang Stock 2', 2), ('Gang Stock 3', 3), ('Fahrradkeller', -1), ('Werkstatt', -1), ('Waschküche', -1),
           ('Einlagerungsraum', -1), ('Sauna', -1), ('Gemeinschaftsküche', 0), ('Multifunktionsraum', 0), ('Foodcoop', 0), ('Bibliothek', 1),
           ('Gästezimmer', 1), ('Spielraum', 0), ('Garten', 0), ('Außenbereich', 0), ('Aufzug', 0),
           ('Bewegungsraum', 0), ('Fahrradkäfig Erdgeschoss', 0), ('Gang Stock 4', 4), ('Gang Stock 5', 5), ('Haustür hinten', 0), ('Lager', -1),
-          ('Quartiersküche', 0), ('Ruheraum', -1), ('Viertelraum', 0)]
+          ('Quartiersküche', 0), ('Ruheraum', -1), ('Viertelraum', 0), ('Viertelkammer', -1)]
 
 GRUPPEN = [
     ('Arbeitsgruppen', None, {}),
@@ -100,6 +117,7 @@ GRUPPEN = [
     ('AG Garten', 'Arbeitsgruppen', {'Frieda': 'delegate', 'Paul': 'member'}),
     ('Foodcoop', None, {'Zofia': 'coordination', 'Henri': 'member'}),
     ('Raumteam Sauna', 'Arbeitsgruppen', {'Marta': 'member'}),
+    ('UG Reinigung', 'Arbeitsgruppen', {'Aylin': 'coordination', 'Lena': 'member'}),
     ('Plenum', None, {}),
 ]
 
@@ -161,9 +179,44 @@ def laden() -> bool:
                 zu = jetzt() - (5 + i % 20) * 3600 if alter <= 21 else jetzt() - (jetzt() - at) / 4
                 db.x("UPDATE tickets SET status='erledigt', next_check=NULL, closed_by=?, closed_at=?, closed_note=? WHERE id=?", (p['id'], zu, ABSCHLUSS[i % 4], t['id']))
                 store.eintrag(t['id'], p['name'], 'mieter', f'Als abgeschlossen markiert: {ABSCHLUSS[i % 4]}', None, zu)
+        _putz_beispiele()
         if not store.einstellungen()['hvEmail']:
             store.kv_set('einstellungen', {'hvEmail': 'hausverwaltung@example.org'})
         db.x("UPDATE outbox SET status='nur_gespeichert'")  # Beispiele verschicken nichts
         db.x("UPDATE documents SET delivery_status='nur_gespeichert' WHERE delivery_status='offen'")
         store.bump()
     return True
+
+
+def _putz_beispiele() -> None:
+    """Putzsystem: Vollmitglieder, Tätigkeiten, erledigte Dienste der letzten Wochen (für die Statistik) und der Plan."""
+    db = get_db()
+    db.x("UPDATE persons SET member_kind='mitglied'")
+    db.x("UPDATE persons SET cleaning_exempt=1, cleaning_exempt_reason='Beispiel: gesundheitliche Gründe', cleaning_exempt_by='aylin' WHERE id='karlsson'")
+    aylin = store.person('aylin')
+    tasks = []
+    for raum, titel, minuten, freq, felder, material, anleitung in PUTZ_TAETIGKEITEN:
+        if not store.raum(raum):
+            continue
+        tid = putz.taetigkeit_speichern(aylin, {'room': raum, 'title': titel, 'minutes': minuten, 'freq': freq, 'materials': material,
+                                                'instructions': anleitung, **felder})
+        tasks.append(putz.taetigkeit(tid))
+    putz.vorlieben_setzen('greta', 'room', 'gern', ['Waschküche'])
+    putz.vorlieben_setzen('theo', 'task', 'nicht', [t['id'] for t in tasks if t['room'] == 'Stiegenhaus'])
+    # erledigte Dienste der letzten 8 Wochen
+    leute = [p['id'] for p in putz.pool()]
+    heute = date.fromtimestamp(jetzt())
+    for i in range(40):
+        t = tasks[i % len(tasks)]
+        if t['freq'] == 'minga':
+            continue
+        tag = heute - timedelta(days=3 + (i * 37) % 56)
+        did = putz.dienst_anlegen(t, tag, frueh=tag - timedelta(days=3), faellig=tag, ueber=tag + timedelta(days=3), schluss=tag + timedelta(days=7))
+        wer = leute[(i * 7) % len(leute)]
+        status = 'verpasst' if i % 13 == 5 else 'erledigt'
+        fertig = datetime(tag.year, tag.month, tag.day, 10 + i % 8).timestamp()
+        db.x('UPDATE cleaning_duties SET person_id=?, assigned_at=?, status=?, done_at=?, done_by=?, minutes=? WHERE id=?',
+             (wer, fertig - 9 * TAG, status, fertig if status == 'erledigt' else None, wer if status == 'erledigt' else None,
+              (t['minutes'] + (i % 5 - 2) * 5) if status == 'erledigt' else None, did))
+    putz.material_melden(putz.materialien()[0]['id'], 'leer', store.person('selma'), 'Flasche in der Waschküche ist leer.')
+    putz.planen()

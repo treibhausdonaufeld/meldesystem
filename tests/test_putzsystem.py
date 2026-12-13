@@ -455,3 +455,21 @@ async def test_putzbedarf_melden(user: User, haus) -> None:
     await user.should_see('Putzmeldung – zuständig ist die UG Reinigung')
     t = store.meldungen("WHERE title='Spinnweben im Gang'")[0]
     assert t['kind'] == 'putz' and store.raum(t['room'])['kind'] == 'common'
+
+
+def test_beispieldaten(tmp_path, monkeypatch):
+    from meldesystem import beispiele, db
+
+    monkeypatch.setattr(config.settings, 'data_dir', tmp_path)
+    monkeypatch.setattr(config.settings, 'putz_groups', ['UG Reinigung'])
+    (tmp_path / 'files').mkdir()
+    d = db.set_db_for_tests(tmp_path / 'b.sqlite3')
+    try:
+        assert beispiele.laden()
+        assert len(putz.taetigkeiten()) >= 8
+        st = putz.statistik(*putz.zeitraum('alles'))
+        assert st['gesamt'] > 0 and st['personen']
+        assert putz.offene_dienste() and putz.ist_admin(store.person('aylin'))
+        assert not d.q("SELECT 1 FROM outbox WHERE status='offen'")  # Beispiele verschicken nichts
+    finally:
+        d.close()
