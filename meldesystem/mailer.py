@@ -21,7 +21,7 @@ from email.utils import formataddr, getaddresses, make_msgid, parseaddr
 from . import store, texts
 from .config import settings
 from .db import get_db
-from .domain import TICKET_RE, jetzt, vorname
+from .domain import TICKET_RE, hv_nummer, jetzt, vorname
 
 log = logging.getLogger("meldesystem.mail")
 
@@ -151,6 +151,10 @@ def tickets_finden(msg: email.message.EmailMessage, betreff: str, text: str, von
         t = vorhanden(TICKET_RE.findall(text))
         if t:
             return t, "Ticketnummer im Text"
+        # Nur die eigene Ticketnummer der HV genannt: Meldung, bei der sie schon eingetragen ist
+        t = store.meldungen_mit_hv_nr(hv_nummer(f"{betreff}\n{store.ohne_zitat(text)}"))
+        if t:
+            return t, "Ticketnummer der HV"
     return [], ""
 
 
@@ -194,7 +198,7 @@ def verarbeite(roh: bytes) -> dict:
             for aid in aids:
                 db.x("INSERT OR IGNORE INTO document_attachments(document_id,attachment_id) VALUES(?,?)", (dok_id, aid))
         if hv:
-            zugeordnet = store.hv_antwort_zuordnen(tickets, dok_id, text, zeit) if tickets else []
+            zugeordnet = store.hv_antwort_zuordnen(tickets, dok_id, text, zeit, betreff=betreff) if tickets else []
             _inbox(dok_id, von, betreff, zeit, text, message_id, True, zugeordnet, grund)
             ergebnis["ergebnis"] = "HV-Antwort zugeordnet" if zugeordnet else "HV-Email im Posteingang"
         elif tickets:

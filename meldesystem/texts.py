@@ -34,7 +34,7 @@ def letzte_hv(tid: str) -> str:
     e = [x for x in store.verlauf(tid) if x['kind'] == 'hv']
     if not e:
         return ''
-    zeilen = [z for z in e[-1]['text'].split('\n') if not z.startswith('Vorgangsnummer')]
+    zeilen = [z for z in e[-1]['text'].split('\n') if not z.startswith(('Vorgangsnummer', 'Ticketnummer der Hausverwaltung'))]
     return re.sub(r'^📞 Gespräch mit der Hausverwaltung[^:]*:\s*', '', ' '.join(zeilen))
 
 
@@ -197,7 +197,7 @@ def kern(text: str, n: int = 230) -> str:
         if _ENDE.match(z) or z.startswith('>') or re.match(r'^(Am .+ schrieb|On .+ wrote|-{2,}\s*Original)', z):
             break
         if not _RAUS.match(z):
-            zeilen.append(re.sub(r'^📞 Gespräch mit [^:]*:\s*', '', re.sub(r'\s*(Unsere\s+)?Vorgangsnummer( der HV)?\s*:\s*\S+\.?', '', z, flags=re.I)).strip())
+            zeilen.append(re.sub(r'^📞 Gespräch mit [^:]*:\s*', '', re.sub(r'\s*((Unsere\s+)?Vorgangsnummer( der HV)?|Ticketnummer der Hausverwaltung( laut Email)?)\s*:\s*\S+\.?( \(eingetragen bleibt [^)]*\))?', '', z, flags=re.I)).strip())
     s = re.sub(r'\s+', ' ', ' '.join(x for x in zeilen if x)).strip()
     s = re.sub(r'^zu ' + TICKET_RE.pattern + r'\s*(\([^)]*\))?\s*:\s*', '', s, flags=re.I)
     s = s[:1].upper() + s[1:]

@@ -24,7 +24,7 @@ from pathlib import Path
 from .. import store
 from ..config import settings
 from ..db import db_pfad, get_db
-from ..domain import HVNR_RE, STATUS, jetzt
+from ..domain import STATUS, hv_nummer, jetzt
 from . import model
 
 AKTIONEN = {
@@ -249,8 +249,7 @@ def _hv_aktualisieren(tid: str, msg: dict) -> None:
         return
     felder: dict = {}
     if msg['hv_in']:
-        nummer = HVNR_RE.search(store.ohne_zitat(msg.get('body') or ''))
-        hv_nr = msg.get('hv_ticket') or (nummer.group(1) if nummer else '')
+        hv_nr = msg.get('hv_ticket') or hv_nummer(f"{msg.get('subject') or ''}\n{store.ohne_zitat(msg.get('body') or '')}")
         if hv_nr and not ticket['hv_nr']:
             felder['hv_nr'] = hv_nr
         felder['last_hv_action'] = max(ticket.get('last_hv_action') or 0, msg['at'])

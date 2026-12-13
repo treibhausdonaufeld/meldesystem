@@ -33,7 +33,25 @@ ERFOLG_SPRUECHE = ['Der Fall ist abgeschlossen', 'Case closed', 'Hat sich erledi
 
 # Ticketnummer Jahr-Monat-Nummer (2026-12-052); ältere Nummern (07-2026-001) werden über ticket_aliases aufgelöst
 TICKET_RE = re.compile(r'\b(?:\d{4}-\d{2}|\d{2,3}-\d{4})-\d{3,}\b')
-HVNR_RE = re.compile(r'(?:Vorgangs|Ticket|Auftrags|Bearbeitungs)(?:nummer|nr\.?)\s*:?\s*([A-Z]{1,5}[-/ ]?\d{3,}|\d{4,})', re.I)
+# Ticketnummer der Hausverwaltung in Emails: „Vorgangsnummer: HV-4711“, „Ihre Ticketnummer lautet 4711“, „Ticket-Id [12345]“, „[Ticket#2026…]“
+HVNR_RE = re.compile(
+    r'(?:(?:Unsere|Ihre)\s+)?'
+    r'(?:(?:Vorgang|Ticket|Auftrag|Bearbeitung|Schaden|Referenz)s?[- ]?(?:nummer|nr\.?|no\.?|id)\b\.?|Ticket\s*#)'
+    r'(?:\s+(?:lautet|ist)\b)?\s*[:#]?\s*\[?\s*'
+    r'((?-i:[A-Z]{1,5})[-/ ]?\d{3,}(?:[-/.]\d+)*|\d{4,}(?:[-/.]\d+)*)', re.I)
+
+
+def hv_nummer_treffer(text: str) -> re.Match | None:
+    """Erste Ticketnummer der Hausverwaltung im Text; unsere eigenen Nummern (2026-12-052), die die HV zitiert, zählen nicht."""
+    for m in HVNR_RE.finditer(text or ''):
+        if not TICKET_RE.fullmatch(m.group(1)):
+            return m
+    return None
+
+
+def hv_nummer(text: str) -> str:
+    m = hv_nummer_treffer(text)
+    return m.group(1) if m else ''
 PRIO_WARTEZEIT = 120  # Sekunden bis zur Nachricht über eine geänderte Dringlichkeit
 ERFOLG_TAGE = 3
 # Gewährleistung des Generalunternehmers: Reparatur bis 30.06.2029, Erinnerung an die Hausmeisterei ab 31.03.2029

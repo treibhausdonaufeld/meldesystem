@@ -190,7 +190,7 @@ def details_karte(t: dict, hm: bool, p: dict, bearbeiten=None) -> None:
             if zusatz:
                 feld('Zusätzlich informiert', reihe([z['name'] for z in zusatz]))
             if t['hv_nr']:
-                feld('Nummer der HV', lambda: kopieren(t['hv_nr']))
+                feld('Ticketnummer der Hausverwaltung', lambda: kopieren(t['hv_nr']))
         if t['status'] == 'erledigt' and t['closed_at']:
             wer = store.person(t['closed_by']) if t['closed_by'] else None
             ui.label(f'🎉 {erfolg_spruch(t["id"])}! Abgeschlossen{" von " + wer["name"] if wer else ""} am {datum(t["closed_at"])}'
@@ -504,7 +504,7 @@ def weitere_angaben_karte(t: dict, p: dict) -> None:
         ui.label('Weitere Angaben').classes('karte-titel')
         ui.select(ort_auswahl(), label='Ort', value=t['room'], with_input=True,
                   on_change=lambda e: store.feld_setzen(t, 'room', e.value, p)).props('outlined dense').classes('w-full')
-        hvnr = ui.input('Nummer der HV', value=t['hv_nr']).props('outlined dense').classes('w-full')
+        hvnr = ui.input('Ticketnummer der Hausverwaltung', value=t['hv_nr']).props('outlined dense').classes('w-full')
         hvnr.on('blur', lambda: store.feld_setzen(t, 'hv_nr', (hvnr.value or '').strip(), p))
         with ui.row().classes('items-center no-wrap w-full'):
             tage = ui.number('HV-Erinnerung nach Tagen', value=t['hv_reminder_days'], min=1, max=90).props('outlined dense').classes('col')
@@ -817,7 +817,7 @@ def gespraech_dialog(t: dict, p: dict) -> None:
         partner = ui.input('Name').props('outlined dense').classes('w-full')
         tel = ui.input('Telefon').props('outlined dense').classes('w-full')
         text = ui.textarea('Was wurde besprochen?').props('outlined autogrow').classes('w-full')
-        nr = ui.input('Nummer der HV (falls genannt)').props('outlined dense').classes('w-full')
+        nr = ui.input('Ticketnummer der Hausverwaltung (falls genannt)').props('outlined dense').classes('w-full')
         nr.bind_visibility_from(art, 'value', value='hv')
 
         def speichern():

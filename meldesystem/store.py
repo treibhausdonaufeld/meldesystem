@@ -12,7 +12,7 @@ from typing import Iterable
 from . import texts
 from .config import settings
 from .db import dateien_ordner, datei_unterordner, get_db
-from .domain import (DRINGLICHKEIT, ERFOLG_TAGE, GW_ERINNERN_AB, HVNR_RE, STATUS, TAG, TICKET_RE, gewerk_vorschlag, jetzt,
+from .domain import (DRINGLICHKEIT, ERFOLG_TAGE, GW_ERINNERN_AB, STATUS, TAG, TICKET_RE, gewerk_vorschlag, hv_nummer, hv_nummer_treffer, jetzt,
                      reihe, ticket_nr, vorname)
 
 
@@ -990,7 +990,7 @@ def dringlichkeit_setzen(t: dict, neu: int, von: dict) -> None:
 
 
 def feld_setzen(t: dict, feld: str, wert, von: dict, text: str | None = None) -> None:
-    erlaubt = {'trade': 'Gewerk', 'room': 'Ort', 'hv_nr': 'Nummer der HV', 'hv_reminder_days': None, 'hv_reminder_paused': None, 'title': 'Titel'}
+    erlaubt = {'trade': 'Gewerk', 'room': 'Ort', 'hv_nr': 'Ticketnummer der Hausverwaltung', 'hv_reminder_days': None, 'hv_reminder_paused': None, 'title': 'Titel'}
     if feld not in erlaubt or t.get(feld) == wert:
         return
     with get_db().tx():
@@ -1207,8 +1207,11 @@ def abschnitte_je_ticket(text: str, ticket_ids: list[str]) -> dict[str, dict]:
     for absatz in re.split(r'\n\s*\n', text):
         for tid in ids_im_text(absatz):
             if tid in ticket_ids and tid not in treffer:
-                hv = HVNR_RE.search(absatz)
-                info = re.sub(r'\s*(?:Unsere\s+)?(?:Vorgangs|Ticket|Auftrags|Bearbeitungs)(?:nummer|nr\.?)\s*:?\s*\S+', '', absatz, count=1, flags=re.I)
+                hv = hv_nummer_treffer(absatz)
+                info = absatz
+                if hv:  # die Nummer steht im Feld, im Text stört sie nur
+                    vor, nach = absatz[:hv.start()].rstrip(' \t'), re.sub(r'^[ \t]*[.,;]?[ \t]*', '', absatz[hv.end():])
+                    info = vor + (' ' if vor and nach and not vor.endswith('\n') else '') + nach
                 info = re.sub(r'^Zu\s+' + TICKET_RE.pattern + r'\s*(\([^)]*\))?\s*:?\s*', '', info.strip(), flags=re.I).strip()
                 treffer[tid] = {'info': info, 'hvNr': hv.group(1) if hv else ''}
     return treffer
@@ -1231,21 +1234,27 @@ def ist_hv_adresse(addr: str) -> bool:
 
 
 def hv_antwort_zuordnen(ticket_ids: list[str], dok_id: str, text: str, at: float, von_hv: bool = True, absender: str = 'Hausverwaltung',
-                        wer: dict | None = None) -> list[str]:
-    """Hängt eine Antwort an die Meldungen: Verlauf, HV-Nummer, Stand und Erinnerungsfrist."""
+                        wer: dict | None = None, betreff: str = '') -> list[str]:
+    """Hängt eine Antwort an die Meldungen: Verlauf, Ticketnummer der HV, Stand und Erinnerungsfrist.
+
+    Die Ticketnummer der HV kommt aus dem Absatz zur Meldung, sonst aus Betreff oder Text. Sie wird nur eingetragen,
+    wenn das Feld noch leer ist; eine abweichende Nummer steht nur im Verlauf."""
     db = get_db()
     abschnitte = abschnitte_je_ticket(text, ticket_ids)
     kurz = ohne_zitat(text)
+    nr_betreff = hv_nummer(betreff)
+    nr_gesamt = nr_betreff or hv_nummer(kurz)
     fertig = []
     with db.tx():
         for tid in ticket_ids:
             t = meldung(tid)
             if not t:
                 continue
-            nr = HVNR_RE.search(kurz)
-            x = abschnitte.get(tid) or {'info': kurz, 'hvNr': nr.group(1) if nr else ''}
+            x = dict(abschnitte[tid]) if tid in abschnitte else {'info': kurz, 'hvNr': ''}
+            x['hvNr'] = x['hvNr'] or (nr_betreff if tid in abschnitte else nr_gesamt)
             felder: dict = {}
-            if x['hvNr']:
+            alt = t.get('hv_nr') or ''
+            if x['hvNr'] and not alt:
                 felder['hv_nr'] = x['hvNr']
             if von_hv:
                 felder['last_hv_action'] = jetzt()
@@ -1255,12 +1264,28 @@ def hv_antwort_zuordnen(ticket_ids: list[str], dok_id: str, text: str, at: float
                 db.x(f'UPDATE tickets SET {",".join(f"{k}=?" for k in felder)} WHERE id=?', [*felder.values(), tid])
             db.x('INSERT OR IGNORE INTO document_tickets(document_id,ticket_id) VALUES(?,?)', (dok_id, tid))
             eintrag(tid, 'Hausverwaltung' if von_hv else absender, 'hv' if von_hv else 'system',
-                    (x['info'] or 'Antwort (siehe Email).') + (f'\nVorgangsnummer der HV: {x["hvNr"]}' if x['hvNr'] else ''), dok_id, at)
+                    (x['info'] or 'Antwort (siehe Email).') + hv_nummer_zeile(x['hvNr'], alt), dok_id, at)
             eintrag(tid, hm_name(wer) if wer else 'Meldesystem', 'system',
                     'Email von Hand zugeordnet.' if wer else 'Antwort der Hausverwaltung automatisch zugeordnet.')
             fertig.append(tid)
         bump()
     return fertig
+
+
+def hv_nummer_zeile(nr: str, alt: str = '') -> str:
+    """Zeile für den Verlauf: welche Ticketnummer der HV in der Email stand."""
+    if not nr:
+        return ''
+    if alt and alt != nr:
+        return f'\nTicketnummer der Hausverwaltung laut Email: {nr} (eingetragen bleibt {alt})'
+    return f'\nTicketnummer der Hausverwaltung: {nr}'
+
+
+def meldungen_mit_hv_nr(nr: str) -> list[str]:
+    """Meldungen, bei denen diese Ticketnummer der HV eingetragen ist (offene zuerst)."""
+    if not nr:
+        return []
+    return [r['id'] for r in get_db().q("SELECT id FROM tickets WHERE hv_nr=? ORDER BY status='erledigt', created DESC", (nr,))]
 
 
 def posteingang_zuordnen(item_id: str, ticket_ids: list[str], von: dict) -> list[str]:
@@ -1269,7 +1294,8 @@ def posteingang_zuordnen(item_id: str, ticket_ids: list[str], von: dict) -> list
     if not i:
         return []
     with db.tx():
-        zu = hv_antwort_zuordnen(ticket_ids, i['document_id'], i['body'], i['at'], bool(i['from_hv']), i['sender'], von)
+        zu = hv_antwort_zuordnen(ticket_ids, i['document_id'], i['body'], i['at'], bool(i['from_hv']), i['sender'], von,
+                                 betreff=i.get('subject') or '')
         db.x('UPDATE inbox SET processed=1 WHERE id=?', (item_id,))
         for tid in zu:
             db.x('INSERT OR IGNORE INTO inbox_tickets(inbox_id,ticket_id) VALUES(?,?)', (item_id, tid))
@@ -1365,7 +1391,7 @@ def csv_export(ts: list[dict]) -> str:
     import io
     out = io.StringIO()
     w = csv.writer(out, delimiter=';')
-    w.writerow(['Ticket', 'Titel', 'Ort', 'Bereich', 'Top', 'Gemeldet von', 'Ansprechperson', 'Gewerk', 'Dringlichkeit', 'Stand', 'Gewährleistung GU', 'Nummer der HV', 'Gemeldet am', 'Beschreibung'])
+    w.writerow(['Ticket', 'Titel', 'Ort', 'Bereich', 'Top', 'Gemeldet von', 'Ansprechperson', 'Gewerk', 'Dringlichkeit', 'Stand', 'Gewährleistung GU', 'Ticketnummer der Hausverwaltung', 'Gemeldet am', 'Beschreibung'])
     for t in ts:
         w.writerow([t['id'], t['title'], t['room'], raum(t['room'])['area'], t['top'] if ist_top_ort(t['room']) else '', melder(t)['name'], ansprech_text(t),
                     t['trade'], DRINGLICHKEIT[t['urgency']]['kurz'], STATUS[t['status']], 'ja' if t.get('warranty') else '', t['hv_nr'], datetime.fromtimestamp(t['created']).strftime('%d.%m.%Y'), t['description']])
