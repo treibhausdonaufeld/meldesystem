@@ -5,6 +5,7 @@ Internes Meldesystem für Schäden und Störungen im Haus: Mitglieder melden üb
 den ganzen Verlauf jeder Meldung an einem Ort, samt der automatisch zugeordneten Antworten der HV.
 
 - **Konzept und Stand:** [KONZEPT.md](KONZEPT.md)
+- **Plan Putzsystem (Entwurf):** [docs/putzsystem-plan.md](docs/putzsystem-plan.md)
 - **Übergabe für die Nextcloud-Admins (älterer Stand):** [docs/Uebergabe-Nextcloud.pdf](docs/Uebergabe-Nextcloud.pdf)
 
 ## Aufbau

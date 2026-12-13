@@ -186,6 +186,12 @@ und Logo bleiben die von Treibhaus Donaufeld. Abgeglichen und in der NiceGUI-App
 - **Meine Meldungen:** Nachfrage-Karten „Ist das Problem gelöst?“, Abgeschlossenes eingeklappt; in der Meldung „Ist das Problem gelöst?“, „Kontakt zur Hausmeisterei“ und „Meldung bearbeiten“. Konfetti beim Abschließen.
 - **Nicht übernommen:** das Rückmelde-Werkzeug des Prototyps (dafür gibt es Issues) und das Einlesen des Altbestands (echte Daten, gehören nicht ins Repository).
 
+## Putzsystem (Plan, 13.12.2026)
+
+Erweiterung zum Putzsystem: Raumgruppen erfassen Putztätigkeiten, das System verteilt sie zufällig mit Vorlieben und
+Fairness, mindestens 7 Tage im Voraus, mit Matrix-Benachrichtigung, Erinnerungen, Minga (gemeinsame Putzaktion) und
+Statistik. Details und offene Fragen: [docs/putzsystem-plan.md](docs/putzsystem-plan.md).
+
 ## Offen
 
 - Türnummern-Liste liegt in Nextcloud unter „09 Members Only“, Personen unter Kontakte.
