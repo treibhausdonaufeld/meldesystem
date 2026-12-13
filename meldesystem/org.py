@@ -46,6 +46,26 @@ def _client() -> httpx.Client:
     return httpx.Client(base_url=settings.org_api_url, timeout=30, headers=headers)
 
 
+def mitglieder_filter(c: httpx.Client, alle: list[dict]) -> set[str] | None:
+    """Benutzernamen der Mitglieder (authentik-Gruppe PUTZ_MITGLIEDER_GRUPPE) für den Putz-Pool:
+    GET /api/v1/members?authentik_group=Mitglieder. Liefert die API den Filter nicht (Fehler oder ungefiltert), None."""
+    if not settings.putz_mitglieder_gruppe:
+        return None
+    try:
+        r = c.get('/api/v1/members', params={'authentik_group': settings.putz_mitglieder_gruppe})
+        if r.status_code != 200:
+            log.warning('Mitglieder-Filter nicht abrufbar: HTTP %s', r.status_code)
+            return None
+        namen = {(m.get('username') or '').strip() for m in r.json().get('members', [])} - {''}
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning('Mitglieder-Filter nicht abrufbar: %s', e)
+        return None
+    if alle and len(namen) >= len(alle) and len(alle) > 1:
+        log.warning('Mitglieder-Filter authentik_group=%s scheint ungefiltert zu sein – Putz-Pool bleibt unverändert', settings.putz_mitglieder_gruppe)
+        return None
+    return namen
+
+
 def abrufen(client: httpx.Client | None = None) -> tuple[list[dict], list[dict], list[dict] | None]:
     c = client or _client()
     mitglieder = c.get('/api/v1/members')
@@ -173,6 +193,18 @@ def raeume_zuordnen(api_raeume: list[dict] | None = None) -> int:
     return n
 
 
+def mitglieder_markieren(namen: set[str] | None) -> int:
+    """persons.member_kind='mitglied' für alle Mitglieder laut Filter, '' für alle anderen. None = nichts ändern."""
+    if namen is None:
+        return -1
+    db = get_db()
+    with db.tx():
+        db.x("UPDATE persons SET member_kind='' WHERE member_kind='mitglied'")
+        for uid in namen:
+            db.x("UPDATE persons SET member_kind='mitglied' WHERE id=?", (uid,))
+    return len(namen)
+
+
 def uebernehmen(mitglieder: list[dict], gruppen: list[dict], api_raeume: list[dict] | None = None) -> dict:
     db = get_db()
     eltern: dict[str, str | None] = {g['name']: g.get('parent_group') for g in gruppen}
@@ -228,7 +260,11 @@ def synchronisieren() -> dict | None:
     if not settings.org_api_url:
         raeume_zuordnen()  # ROOM_GROUPS gilt auch ohne API
         return None
-    return uebernehmen(*abrufen())
+    c = _client()
+    mitglieder, gruppen, raeume = abrufen(c)
+    stand = uebernehmen(mitglieder, gruppen, raeume)
+    stand['putz_pool'] = mitglieder_markieren(mitglieder_filter(c, mitglieder))
+    return stand
 
 
 def schleife(stop) -> None:

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from fastapi import Request
 from nicegui import app, ui
 
-from .. import store, texts
+from .. import putz, store, texts
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, STATUS, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
 from .layout import drucken, dringlichkeit_chip, sofort, gw_chip, konfetti, leer, live, pill, seite, stand_chip
@@ -201,13 +201,18 @@ def meldung_seite(request: Request, tid: str):
         if hm:
             store.als_gesehen(t)
         # Hausmeisterei sieht die Bearbeitung, außer sie schaut im Modus „Meine Meldungen“ auf eine eigene Meldung
-        als_hm = hm and (app.storage.user.get('modus', 'hm') == 'hm' or not store.gehoert_zu(t, p['id']))
+        als_hm = hm and t.get('kind') != 'putz' and (app.storage.user.get('modus', 'hm') == 'hm' or not store.gehoert_zu(t, p['id']))
 
         @ui.refreshable
         def inhalt():
             x = store.meldung(tid)
             oberleiste('/hm' if als_hm else '/')
             kopfkarte(x)
+            if x.get('kind') == 'putz':
+                with ui.row().classes('karte items-center gap-3 q-mb-md w-full'):
+                    ui.label('🧽 Putzmeldung – zuständig ist die UG Reinigung.').classes('col')
+                    if putz.ist_admin(p):
+                        ui.button('Putzmeldung bearbeiten', on_click=lambda: ui.navigate.to('/putzen/meldungen')).props('unelevated color=primary no-caps')
             if als_hm:
                 hm_ansicht(x, p)
             else:

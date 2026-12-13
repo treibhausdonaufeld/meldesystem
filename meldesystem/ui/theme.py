@@ -133,6 +133,7 @@ body {{ font-size: 16px; }}
 h1.seitentitel {{ font-size: 28px; line-height: 1.15; margin: 0 0 4px; font-weight: 800; }}
 .sub {{ color: var(--muted); margin: 0 0 20px; font-size: 16.5px; }}
 .hint {{ color: var(--muted); font-size: 14px; }}
+.nav-abschnitt {{ color: var(--muted); font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; margin: 14px 0 2px 12px; }}
 .q-btn {{ border-radius: 100px; }}
 .q-btn.knopf:hover {{ box-shadow: var(--shadow); }}
 .q-btn.gross {{ width: 100%; padding: 12px 18px; font-size: 17px; border-radius: 16px; }}

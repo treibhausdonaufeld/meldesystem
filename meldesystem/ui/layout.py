@@ -35,7 +35,7 @@ def _modus(pfad: str, hm: bool) -> str:
         return 'meine'
     if pfad.startswith('/hm'):
         modus = 'hm'
-    elif pfad in ('/', '/neu', '/bereich'):
+    elif pfad in ('/', '/neu', '/bereich') or pfad.startswith('/putzen'):
         modus = 'meine'
     else:
         modus = app.storage.user.get('modus', 'hm')
@@ -133,15 +133,17 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
                     ui.link('Hausmeisterei', '/hm').classes('on' if modus == 'hm' else '')
             if modus == 'hm':
                 db = store.get_db()
-                _nav('/hm', '🗂️', 'Alle Meldungen', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status<>'erledigt'", (), 0),
-                     neu=db.wert("SELECT COUNT(*) FROM tickets WHERE seen_hm=0 AND status<>'erledigt'", (), 0))
-                _nav('/hm/hv', '✉️', 'An HV melden', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status='neu'", (), 0), alarm=True)
+                _nav('/hm', '🗂️', 'Alle Meldungen', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status<>'erledigt' AND kind<>'putz'", (), 0),
+                     neu=db.wert("SELECT COUNT(*) FROM tickets WHERE seen_hm=0 AND status<>'erledigt' AND kind<>'putz'", (), 0))
+                _nav('/hm/hv', '✉️', 'An HV melden', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status='neu' AND kind<>'putz'", (), 0), alarm=True)
                 _nav('/hm/posteingang', '📬', 'Posteingang HV', pfad, db.wert('SELECT COUNT(*) FROM inbox WHERE processed=0', (), 0), alarm=True)
                 _nav('/hm/erinnerungen', '⏰', 'Erinnerungen', pfad,
                      len(store.faellige_hv_erinnerungen()) + len(store.faellige_weitere()) + int(store.gw_erinnerung_faellig()), alarm=True)
                 _nav('/hm/gewerke', '🧑‍🔧', 'Gewerke bündeln', pfad)
                 _nav('/hm/raeume', '🏘️', 'Räume & Zuständigkeit', pfad)
                 _nav('/hm/versand', '📤', 'Versand', pfad)
+                if settings.putz_enabled:
+                    _nav('/putzen', '🧹', 'Putzen', pfad)
                 _push_karte(p)
             else:
                 ui.link('+ Neue Meldung', '/neu').classes('neu-knopf')
@@ -149,6 +151,12 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
                 _nav('/', '🗂️', 'Meine Meldungen', pfad, len(eigene) or len(store.faellige_nachfragen(p)), alarm=bool(store.faellige_nachfragen(p)))
                 if store.kontakt_gruppen(p['id']):
                     _nav('/bereich', '🏠', 'Mein Bereich', pfad)
+                from .putzen import nav_text
+                eintraege = nav_text(p)
+                if eintraege:
+                    ui.label('Putzen').classes('nav-abschnitt')
+                for ziel, symbol, text, zahl, alarm in eintraege:
+                    _nav(ziel, symbol, text, pfad, zahl, alarm=alarm)
             if settings.dev_mode:
                 _personenwahl(p)
         with ui.element('main').classes('inhalt').on('click', js_handler="() => document.querySelector('.rahmen').classList.remove('nav-offen')"):

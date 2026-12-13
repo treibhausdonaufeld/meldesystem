@@ -102,6 +102,17 @@ class Settings:
         # Sonderzeichen werden zu „-“); leer = kein Fallback
         self.matrix_group_room_template = e('MATRIX_GROUP_ROOM_TEMPLATE', '#{name}:treibhausdonaufeld.at').strip()
 
+        # Putzsystem (docs/putzsystem-plan.md); einige Werte sind Startwerte, die UG Reinigung ändert sie in der App
+        self.putz_enabled = _bool('PUTZ_ENABLED', True)
+        self.putz_groups = _list('PUTZ_GROUPS', 'UG Reinigung')
+        self.putz_mitglieder_gruppe = e('PUTZ_MITGLIEDER_GRUPPE', 'Mitglieder').strip()
+        self.putz_vorlauf_tage = _int('PUTZ_VORLAUF_TAGE', 7)
+        self.putz_horizont_tage = _int('PUTZ_HORIZONT_TAGE', 14)
+        self.putz_erinnerung_uhrzeit = _int('PUTZ_ERINNERUNG_UHRZEIT', 7)
+        self.putz_gruppe_tage = _int('PUTZ_GRUPPE_TAGE', 3)
+        self.putz_pause_max_wochen = _int('PUTZ_PAUSE_MAX_WOCHEN', 12)
+        self.putz_lager_raum = e('PUTZ_LAGER_RAUM', 'Viertelkammer').strip()
+
         # Zeitplan
         self.scheduler_seconds = _int('SCHEDULER_SECONDS', 60)
         self.background = _bool('BACKGROUND', True)

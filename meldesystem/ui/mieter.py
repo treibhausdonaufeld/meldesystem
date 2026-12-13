@@ -89,6 +89,8 @@ def meine_meldungen(request: Request):
             titel('Meine Meldungen', f'Meldungen von Dir und aus Top {p["top"]}'
                   f'{", und wo Du als zusätzliche Kontaktperson angegeben bist" if any(store.ist_zusatz(t, p["id"]) for t in ts) else ""}.'
                   if p.get('top') else 'Alles, was Du gemeldet hast, mit dem aktuellen Stand.')
+            from .putzen import startseiten_karte
+            startseiten_karte(p)
             for t in store.faellige_nachfragen(p):
                 nachfrage_karte(t, p)
             offen = [t for t in ts if t['status'] != 'erledigt']
@@ -181,8 +183,15 @@ def neue_meldung(request: Request):
             return
         dateien: list[tuple[bytes, str, str]] = []
         ui.button('← Zurück zur Übersicht', on_click=lambda: ui.navigate.to('/')).props('no-caps unelevated dense').classes('knopf q-px-md q-mb-md no-print')
-        titel('Neue Meldung', 'Schaden oder Störung an die Hausmeisterei melden')
+        titel('Neue Meldung', 'Schaden oder Störung an die Hausmeisterei melden – oder Putzbedarf an die UG Reinigung')
         with ui.column().classes('karte gap-2').style('max-width: 720px'):
+            art = {'v': 'schaden'}
+            if settings.putz_enabled:
+                ui.label('Was möchtest Du melden?').classes('feld-label')
+                art_wahl = ui.toggle({'schaden': '🔧 Schaden / Störung', 'putz': '🧽 Putzbedarf'}, value='schaden',
+                                     on_change=lambda e: art.update(v=e.value)).props('no-caps unelevated toggle-color=primary')
+            else:
+                art_wahl = None
             with ui.row().classes('w-full gap-3 no-wrap'):
                 with ui.column().classes('col gap-1'):
                     ui.label('Name').classes('feld-label')
@@ -198,6 +207,15 @@ def neue_meldung(request: Request):
             ui.label('Name und Top kommen von Deinem Konto.').classes('hint')
             ui.label('Wo?').classes('feld-label')
             ort = ui.select(ort_auswahl(), value='Wohnung', with_input=True).props('outlined dense').classes('w-full')
+            gemeinschaft = {r['name']: f'{r["icon"]} {r["name"]} · {r["area"]}' for r in store.raeume() if r['kind'] == 'common'}
+
+            def art_geaendert(e=None):
+                putz_art = art['v'] == 'putz'
+                ort.set_options(gemeinschaft if putz_art else ort_auswahl(), value=(next(iter(gemeinschaft), None) if putz_art else 'Wohnung'))
+                for el in nur_schaden:
+                    el.set_visibility(not putz_art)
+            if art_wahl is not None:
+                art_wahl.on_value_change(art_geaendert)
             top_spalte.bind_visibility_from(ort, 'value', backward=lambda v: store.ist_top_ort(v or ''))
             zust = ui.label('').classes('hint')
 
@@ -216,13 +234,15 @@ def neue_meldung(request: Request):
             text = ui.textarea(placeholder='Was genau, seit wann, was hast Du schon versucht?').props('outlined autogrow').classes('w-full')
             with ui.row().classes('w-full justify-end'):
                 einsprechen_knopf(text)
-            ui.label('Wie dringend ist es?').classes('feld-label')
-            dring = dringlichkeit_wahl(2)
-            with ui.row().classes('items-baseline gap-1'):
-                ui.label('Wie möchtest Du von der Hausmeisterei kontaktiert werden?').classes('feld-label')
-                ui.label('(mehrere möglich)').classes('hint')
-            kontakt = kontakt_wahl(['matrix', 'email'] if p.get('matrix') else ['email'])
-            zusatz = zusatz_auswahl(p['id'], [])
+            with ui.column().classes('w-full gap-2') as schaden_teil:
+                ui.label('Wie dringend ist es?').classes('feld-label')
+                dring = dringlichkeit_wahl(2)
+                with ui.row().classes('items-baseline gap-1'):
+                    ui.label('Wie möchtest Du von der Hausmeisterei kontaktiert werden?').classes('feld-label')
+                    ui.label('(mehrere möglich)').classes('hint')
+                kontakt = kontakt_wahl(['matrix', 'email'] if p.get('matrix') else ['email'])
+                zusatz = zusatz_auswahl(p['id'], [])
+            nur_schaden = [schaden_teil]
             ui.label('Fotos oder Dateien').classes('feld-label')
             liste = ui.row().classes('gap-1')
 
@@ -241,7 +261,15 @@ def neue_meldung(request: Request):
                 if not kontakt['v']:
                     ui.notify('Bitte mindestens einen Kontaktweg wählen.', type='warning')
                     return
+                if art['v'] == 'putz' and not ort.value:
+                    ui.notify('Bitte einen Gemeinschaftsraum wählen.', type='warning')
+                    return
                 try:
+                    if art['v'] == 'putz':
+                        t = store.meldung_anlegen(p, titel_feld.value, text.value, ort.value, 3, kontakt['v'] or ['matrix'], dateien, top='', art='putz')
+                        ui.notify(f'Danke! Deine Putzmeldung {t["id"]} ist bei der UG Reinigung.', type='positive')
+                        ui.navigate.to(f'/meldung/{t["id"]}')
+                        return
                     t = store.meldung_anlegen(p, titel_feld.value, text.value, ort.value or 'Sonstiges', dring['v'], kontakt['v'], dateien,
                                               top=(top.value or '') if store.ist_top_ort(ort.value or '') else '', zusatz=zusatz.value or [])
                 except ValueError as fehler:

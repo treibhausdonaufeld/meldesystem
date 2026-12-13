@@ -144,7 +144,7 @@ def alle_meldungen(request: Request):
 
         @ui.refreshable
         def liste():
-            alle = store.meldungen()
+            alle = store.meldungen("WHERE kind<>'putz'")
             zahl = {'offen': sum(t['status'] != 'erledigt' for t in alle), **{k: sum(t['status'] == k for t in alle) for k in STATUS}}
             frisch = sum(store.frisch_abgeschlossen(t) for t in alle)  # von MelderInnen abgeschlossen, noch nicht angesehen
             q = f['suche'].lower().strip()
@@ -243,7 +243,7 @@ def an_hv(request: Request):
 
         @ui.refreshable
         def inhalt():
-            ts = store.meldungen("WHERE status='neu'")
+            ts = store.meldungen("WHERE status='neu' AND kind<>'putz'")
             auswahl['ids'] &= {t['id'] for t in ts}
             if not ts:
                 leer('Alles gemeldet. 👍')
@@ -274,7 +274,7 @@ def gewerke(request: Request):
 
         @ui.refreshable
         def inhalt():
-            offen = store.meldungen("WHERE status<>'erledigt'")
+            offen = store.meldungen("WHERE status<>'erledigt' AND kind<>'putz'")
             if not offen:
                 leer('Keine offenen Meldungen.')
             for g in GEWERKE:

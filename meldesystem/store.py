@@ -336,6 +336,10 @@ def zustaendig(t: dict, pid: str) -> bool:
 
 
 def sichtbar(t: dict, p: dict) -> bool:
+    if t.get('kind') == 'putz':
+        from . import putz
+        if putz.ist_admin(p):
+            return True
     return ist_hm(p) or gehoert_zu(t, p['id']) or wohnt_mit(t, p) or zustaendig(t, p['id']) or ist_zusatz(t, p['id'])
 
 
@@ -427,9 +431,11 @@ def absender_arten(eintraege: list[dict]) -> list[str]:
 
 def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Sonstiges', dringlichkeit: int = 2, kontakt: list[str] | None = None,
                     dateien: list[tuple[bytes, str, str]] | None = None, quelle: str = 'web', top: str | None = None, name: str = '',
-                    wer: str | None = None, at: float | None = None, zusatz: list[str] | None = None) -> dict:
+                    wer: str | None = None, at: float | None = None, zusatz: list[str] | None = None, art: str = 'schaden') -> dict:
     """Neue Meldung. dateien = [(inhalt, name, mime)]. Die Ticketnummer vergibt der Server (Jahr-Monat-Nummer).
-    zusatz = zusätzliche Kontaktpersonen (Personen-IDs), die informiert werden und alles mitbekommen."""
+    zusatz = zusätzliche Kontaktpersonen (Personen-IDs), die informiert werden und alles mitbekommen.
+    art = 'putz': Putzmeldung, zuständig ist die UG Reinigung (nicht die Hausmeisterei, keine Nachfragen)."""
+    putz = art == 'putz'
     db = get_db()
     at = at or jetzt()
     top = str(top if top is not None else p.get('top') or '').strip()
@@ -440,17 +446,24 @@ def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Son
         dringlichkeit = dringlichkeit if dringlichkeit in DRINGLICHKEIT else 2
         wege = [k for k in (kontakt or ['matrix']) if k in ('matrix', 'email')] or ['email']
         titel = (titel or 'Ohne Titel').strip()[:200]
-        db.x('INSERT INTO tickets(id,year,seq,reporter_id,reporter_name,top,title,description,room,urgency,contact,status,trade,source,created,updated,next_check) '
-             'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        db.x('INSERT INTO tickets(id,year,seq,reporter_id,reporter_name,top,title,description,room,urgency,contact,status,trade,source,created,updated,next_check,kind) '
+             'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
              (tid, jahr, seq, p['id'], name.strip(), top, titel, (beschreibung or '').strip(), (ort or 'Sonstiges').strip(), dringlichkeit, ','.join(wege),
-              'neu', gewerk_vorschlag(f'{titel} {beschreibung}'), quelle, at, at, at + 14 * TAG))
+              'neu', 'Sonstiges' if putz else gewerk_vorschlag(f'{titel} {beschreibung}'), quelle, at, at, None if putz else at + 14 * TAG,
+              'putz' if putz else 'schaden'))
         # Mitwohnende im selben Top (nur bei Meldungen in der Wohnung) bekommen die Meldung mit
         n = 0
         for inhalt, dname, mime in dateien or []:
             anhang_speichern(tid, inhalt, dname, mime, name or p['name'])
             n += 1
         weg = {'matrix': ' über den Matrix-Raum der Hausmeisterei', 'email': ' per Email'}.get(quelle, '')
-        eintrag(tid, wer or name or p['name'], 'mieter', f'Meldung erstellt{weg}' + (f', {n} {"Datei" if n == 1 else "Dateien"} angehängt.' if n else '.'), at=at)
+        eintrag(tid, wer or name or p['name'], 'mieter', f'{"Putzmeldung" if putz else "Meldung"} erstellt{weg}' + (f', {n} {"Datei" if n == 1 else "Dateien"} angehängt.' if n else '.'), at=at)
+        if putz:
+            from . import putz as putzsystem
+            putzsystem.neue_putzmeldung_info(meldung(tid), name or p['name'])
+            eintrag(tid, 'Meldesystem', 'system', 'An die UG Reinigung weitergegeben.')
+            bump()
+            return meldung(tid)
         # Allgemeinfläche: die Ansprechpersonen der zuständigen Gruppen erfahren per Email/Matrix davon
         for gruppe, k in ([] if ist_top_ort(ort) else raum_kontakte(ort)):
             if k['id'] == p['id']:
