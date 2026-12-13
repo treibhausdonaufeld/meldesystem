@@ -3,7 +3,7 @@
 Erweiterung des Meldesystems um ein Putzsystem: Raumgruppen erfassen Putztätigkeiten für ihre Räume, das System
 verteilt sie zufällig (mit Vorlieben) auf alle Mitglieder, erinnert per Matrix und führt Statistik.
 
-Stand: Entwurf zur Abstimmung, noch kein Code. Entscheidungen und offene Fragen stehen am Ende.
+Stand: abgestimmt (13.12.2026), noch kein Code. Entscheidungen und offene Fragen stehen am Ende.
 
 **Koordination und Verwaltung:** Gruppe **UG Reinigung** (in diesem Dokument „UG Reinigung“ oder „Koordination“).
 
@@ -444,7 +444,8 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 - Zusätzlich: verpasste, beanstandete und abgelehnte Dienste je Person, Ausgenommene und Pausierende gekennzeichnet, damit die
   Summen fair lesbar sind.
 - CSV-Export (wie bei den Gewerken).
-- Abfragen direkt in SQL über `cleaning_duties` mit `status='erledigt'`, Dauer = `COALESCE(minutes, task.minutes)`.
+- Abfragen direkt in SQL über `cleaning_duties` mit `status='erledigt'` (beanstandete zählen nicht),
+  Dauer = `COALESCE(minutes, task.minutes)`.
 
 ## Einstellungen (`config.py`, `.env.example`)
 
@@ -517,12 +518,11 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 32. Den **Bestand** pflegt die UG Reinigung; Kostenersatz ist nicht Teil der App.
 33. **Ein zentrales Lager:** die Viertelkammer (ein Raum der Raumliste).
 34. Putz-Pool = Mitglieder aus `GET /api/v1/members?authentik_group=Mitglieder`.
+35. **„Nicht ordentlich erledigt“** ist für seltene Fälle gedacht; die Zeit eines beanstandeten Dienstes zählt
+    **nicht** in der Statistik.
+36. Der Filter `GET /api/v1/members?authentik_group=Mitglieder` funktioniert (getestet am 13.12.2026); er steht nur
+    noch nicht in der OpenAPI-Beschreibung.
 
 ## Offene Fragen
 
-1. **Beanstandet:** Zählt die Zeit eines beanstandeten Dienstes trotzdem in der Statistik? Und wird die Tätigkeit
-   dann gleich neu fällig (Nachputzen, an wen?) oder erst zum nächsten Termin? Vorschlag: Zeit zählt nicht, die UG
-   Reinigung kann mit einem Klick einen Nachputz-Dienst anlegen.
-2. **Org-API:** In der hochgeladenen OpenAPI-Beschreibung hat `GET /api/v1/members` (noch) keinen Parameter
-   `authentik_group`. Kommt der noch dazu, oder soll das Meldesystem stattdessen ein Feld je Mitglied lesen
-   (z. B. `authentik_groups: [...]`)?
+Keine. Kleinere Punkte werden in den einzelnen Umsetzungs-PRs geklärt.
