@@ -10,11 +10,11 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from nicegui import app
 
-from . import auth, beispiele, mailer, matrix, org, store, worker
+from . import auth, beispiele, mailer, matrix, org, putz, store, worker
 from .config import settings
 from .db import get_db
 from .migrations import stand
-from .ui import hm, meldung, mieter, theme  # noqa: F401  (registriert die Seiten)
+from .ui import hm, meldung, mieter, putzen, theme  # noqa: F401  (registriert die Seiten)
 
 logging.basicConfig(level=os.environ.get('LOG_LEVEL', 'INFO'), format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 log = logging.getLogger('meldesystem')
@@ -88,6 +88,19 @@ def datei(aid: str, request: Request):
         raise HTTPException(404)
     return FileResponse(pfad, media_type=a['mime'], filename=a['name'], content_disposition_type='inline',
                         # hochgeladene Dateien (z. B. SVG) dürfen nie Skripte auf unserer Seite ausführen
+                        headers={'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+                                 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox"})
+
+
+@app.get('/putzdatei/{fid}')
+def putz_datei(fid: str, request: Request):
+    """Fotos und Dateien zur Anleitung einer Putztätigkeit: für alle Angemeldeten."""
+    p = auth.aktuelle_person(request)
+    f = store.datei(fid) if p and putz.ist_taetigkeits_datei(fid) else None
+    pfad = store.datei_pfad(fid) if f else None
+    if not pfad:
+        raise HTTPException(404)
+    return FileResponse(pfad, media_type=f['mime'], filename=f['name'], content_disposition_type='inline',
                         headers={'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
                                  'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox"})
 

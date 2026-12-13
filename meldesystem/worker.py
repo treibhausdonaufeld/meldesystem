@@ -1,7 +1,7 @@
 """Hintergrundaufgaben: Versand aus der Warteschlange, Nachfragen an MieterInnen, Nachricht über geänderte Dringlichkeit."""
 import logging
 
-from . import mailer, matrix, store, texts
+from . import mailer, matrix, putz, store, texts
 from .config import settings
 from .db import get_db
 from .domain import DRINGLICHKEIT, PRIO_WARTEZEIT, jetzt
@@ -123,9 +123,14 @@ def prio_nachrichten_senden() -> int:
     return n
 
 
+def putz_aufgaben() -> dict:
+    """Putzsystem: planen und verteilen (stündlich), verpasste schließen, Rückfall an die UG Reinigung, Erinnerungen."""
+    return putz.hintergrund()
+
+
 def schleife(stop) -> None:
     while not stop.is_set():
-        for aufgabe in (prio_nachrichten_senden, nachfragen_senden, warteschlange_abarbeiten):
+        for aufgabe in (prio_nachrichten_senden, nachfragen_senden, putz_aufgaben, warteschlange_abarbeiten):
             try:
                 aufgabe()
             except Exception:
