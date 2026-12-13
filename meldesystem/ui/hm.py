@@ -7,7 +7,7 @@ from nicegui import ui
 from .. import org, store
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, GW_ENDE, STATUS, datum, erfolg_spruch, jetzt, tage_text, zeit
-from .layout import drucken, feuerwerk, konfetti, leer, live, seite, titel
+from .layout import abschluss_bestaetigen, drucken, feuerwerk, konfetti, leer, live, seite, titel
 from .meldung import dokument_dialog, hv_dialog
 from .mieter import ort_text, tickets
 
@@ -99,11 +99,16 @@ def alle_meldungen(request: Request):
                 banner(p)
 
         def stand_aendern(t: dict, neu: str) -> None:
-            if store.stand_setzen(store.meldung(t['id']), neu, p):
-                ui.notify(f'{t["id"]}: {STATUS[neu]}.')
-                if neu == 'erledigt':
-                    konfetti()
-            liste.refresh()
+            def los(_: str = '') -> None:
+                if store.stand_setzen(store.meldung(t['id']), neu, p):
+                    ui.notify(f'{t["id"]}: {STATUS[neu]}.')
+                    if neu == 'erledigt':
+                        konfetti()
+                liste.refresh()
+            if neu == 'erledigt' and store.abschluss_informiert_hv(t):
+                abschluss_bestaetigen([t], los)
+            else:
+                los()
 
         @ui.refreshable
         def leiste():
@@ -117,6 +122,13 @@ def alle_meldungen(request: Request):
                 ui.notify(text)
                 auswahl['ids'].clear()
                 auswahl['neu']()
+
+            def sammel_stand(k: str) -> None:
+                los = lambda _='': fertig(f'{store.sammel_stand(ids, k, p)} geändert.')  # noqa: E731
+                if k == 'erledigt' and any(store.abschluss_informiert_hv(t) for t in ts if t['status'] != 'erledigt'):
+                    abschluss_bestaetigen([t for t in ts if t['status'] != 'erledigt'], los)
+                else:
+                    los()
             with ui.row().classes('aktionsleiste items-center gap-1'):
                 ui.label(f'{n} ausgewählt').classes('text-weight-bold q-mr-sm')
                 ui.button('An HV melden', icon='send', on_click=lambda: hv_dialog(ts, p)).props('flat no-caps dense')
@@ -124,7 +136,7 @@ def alle_meldungen(request: Request):
                 with ui.button('Stand', icon='flag').props('flat no-caps dense'):
                     with ui.menu():
                         for k, v in STATUS.items():
-                            ui.menu_item(v, on_click=lambda k=k: fertig(f'{store.sammel_stand(ids, k, p)} geändert.'))
+                            ui.menu_item(v, on_click=lambda k=k: sammel_stand(k))
                 with ui.button('Dringlichkeit', icon='priority_high').props('flat no-caps dense'):
                     with ui.menu():
                         for k, d in DRINGLICHKEIT.items():

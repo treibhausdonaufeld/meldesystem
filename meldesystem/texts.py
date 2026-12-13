@@ -26,7 +26,7 @@ def ort(t: dict) -> str:
 
 
 def gruss_hv(absender: str, v: int) -> str:
-    return f'{"Vielen Dank für Ihre Unterstützung und freundliche Grüße" if v == 1 else "Mit freundlichen Grüßen"}\n{absender}\nHausmeisterei Treibhaus Donaufeld'
+    return f'{"Vielen Dank für Ihre Unterstützung und freundliche Grüße" if v == 1 else "Freundliche Grüße"}\n{absender}\nHausmeisterei Treibhaus Donaufeld'
 
 
 def letzte_hv(tid: str) -> str:
@@ -34,7 +34,7 @@ def letzte_hv(tid: str) -> str:
     e = [x for x in store.verlauf(tid) if x['kind'] == 'hv']
     if not e:
         return ''
-    zeilen = [z for z in e[-1]['text'].split('\n') if not z.startswith('Vorgangsnummer')]
+    zeilen = [z for z in e[-1]['text'].split('\n') if not z.startswith(('Vorgangsnummer', 'Ticketnummer der Hausverwaltung'))]
     return re.sub(r'^📞 Gespräch mit der Hausverwaltung[^:]*:\s*', '', ' '.join(zeilen))
 
 
@@ -151,6 +151,13 @@ def zusatz_info(t: dict, an: dict, von: str) -> str:
             f'{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
 
 
+def ansprech_info(t: dict, an: dict, von: str) -> str:
+    """Nachricht an eine Person aus dem Haus, die die Hausmeisterei als Ansprechperson für HV und Firmen einträgt."""
+    return (f'Hallo {vorname(an["name"])},\n\nwir haben Dich als Ansprechperson für diese Meldung eingetragen:\n\n'
+            f'{t["id"]}: {t["title"]}\nOrt: {ort(t)}\n\nHausverwaltung und Firmen melden sich wegen Terminen bei Dir. Du bekommst alle weiteren '
+            f'Nachrichten dazu und siehst die Meldung unter „Meine Meldungen“:\n{link(t["id"])}\n\nLiebe Grüße\n{vorname(von)} (Hausmeisterei)')
+
+
 def info_nach_hv(absender: str) -> str:
     """Vorschlag für die Nachricht an die Betroffenen nach der Erstmeldung an die HV (Platzhalter werden je Person ersetzt)."""
     return (f'Hallo {{Vorname}},\n\ndie Meldung {{Ticket}} („{{Titel}}“) haben wir an die Hausverwaltung weitergegeben.{{Telefonsatz}}\n\n'
@@ -190,7 +197,7 @@ def kern(text: str, n: int = 230) -> str:
         if _ENDE.match(z) or z.startswith('>') or re.match(r'^(Am .+ schrieb|On .+ wrote|-{2,}\s*Original)', z):
             break
         if not _RAUS.match(z):
-            zeilen.append(re.sub(r'^📞 Gespräch mit [^:]*:\s*', '', re.sub(r'\s*(Unsere\s+)?Vorgangsnummer( der HV)?\s*:\s*\S+\.?', '', z, flags=re.I)).strip())
+            zeilen.append(re.sub(r'^📞 Gespräch mit [^:]*:\s*', '', re.sub(r'\s*((Unsere\s+)?Vorgangsnummer( der HV)?|Ticketnummer der Hausverwaltung( laut Email)?)\s*:\s*\S+\.?( \(eingetragen bleibt [^)]*\))?', '', z, flags=re.I)).strip())
     s = re.sub(r'\s+', ' ', ' '.join(x for x in zeilen if x)).strip()
     s = re.sub(r'^zu ' + TICKET_RE.pattern + r'\s*(\([^)]*\))?\s*:\s*', '', s, flags=re.I)
     s = s[:1].upper() + s[1:]

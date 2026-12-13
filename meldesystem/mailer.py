@@ -21,7 +21,7 @@ from email.utils import formataddr, getaddresses, make_msgid, parseaddr
 from . import store, texts
 from .config import settings
 from .db import get_db
-from .domain import TICKET_RE, jetzt, vorname
+from .domain import TICKET_RE, hv_nummer, jetzt, vorname
 
 log = logging.getLogger("meldesystem.mail")
 
@@ -151,6 +151,10 @@ def tickets_finden(msg: email.message.EmailMessage, betreff: str, text: str, von
         t = vorhanden(TICKET_RE.findall(text))
         if t:
             return t, "Ticketnummer im Text"
+        # Nur die eigene Ticketnummer der HV genannt: Meldung, bei der sie schon eingetragen ist
+        t = store.meldungen_mit_hv_nr(hv_nummer(f"{betreff}\n{store.ohne_zitat(text)}"))
+        if t:
+            return t, "Ticketnummer der HV"
     return [], ""
 
 
@@ -194,7 +198,7 @@ def verarbeite(roh: bytes) -> dict:
             for aid in aids:
                 db.x("INSERT OR IGNORE INTO document_attachments(document_id,attachment_id) VALUES(?,?)", (dok_id, aid))
         if hv:
-            zugeordnet = store.hv_antwort_zuordnen(tickets, dok_id, text, zeit) if tickets else []
+            zugeordnet = store.hv_antwort_zuordnen(tickets, dok_id, text, zeit, betreff=betreff) if tickets else []
             _inbox(dok_id, von, betreff, zeit, text, message_id, True, zugeordnet, grund)
             ergebnis["ergebnis"] = "HV-Antwort zugeordnet" if zugeordnet else "HV-Email im Posteingang"
         elif tickets:
@@ -207,13 +211,13 @@ def verarbeite(roh: bytes) -> dict:
             p = absender or _externe_person(von, name)
             titel = re.sub(r"^((AW|WG|RE|FW|Fwd)\s*:\s*)+", "", betreff, flags=re.I) or "Meldung per Email"
             m = store.meldung_anlegen(p, titel, text, "Sonstiges", 2, ["email"], dateien, quelle="email", at=zeit)
-            db.x("UPDATE events SET document_id=? WHERE ticket_id=? AND document_id IS NULL", (dok_id, m["id"]))
+            db.x("UPDATE events SET document_id=? WHERE ticket_id=? AND document_id IS NULL AND parent_id IS NULL", (dok_id, m["id"]))
             db.x("INSERT OR IGNORE INTO document_tickets(document_id,ticket_id) VALUES(?,?)", (dok_id, m["id"]))
             tickets = [m["id"]]
             ergebnis.update(tickets=tickets, ergebnis="neue Meldung")
             b = store.dokument_anlegen("email", settings.mail_from, von, f"Deine Meldung {m['id']}: {m['title']}", texts.bestaetigung_email(m, vorname(p["name"])),
                                        [m["id"]], empfaenger_id=p["id"])
-            store.eintrag(m["id"], "Meldesystem", "system", "Eingangsbestätigung per Email gesendet.", b)
+            store.eintrag(m["id"], "Meldesystem", "system", "Eingangsbestätigung per Email gesendet.", b, zu=store.letzter_eintrag(m["id"], "Meldung erstellt"))
         else:
             _inbox(dok_id, von, betreff, zeit, text, message_id, False, [], "unbekannte Absenderin")
             ergebnis["ergebnis"] = "unbekannt, im Posteingang"
