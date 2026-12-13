@@ -169,6 +169,10 @@ def _verlaufstext(row: dict, kopf: str, datum_unbekannt: bool) -> str:
     return '\n'.join(teile)
 
 
+def _hat_spalte(tabelle: str, spalte: str) -> bool:
+    return any(r['name'] == spalte for r in get_db().q(f'PRAGMA table_info({tabelle})'))
+
+
 def _anhaengen(tid: str, fotos: list[Path], at: float, lauf: Lauf) -> None:
     for pfad in fotos:
         mime = mimetypes.guess_type(pfad.name)[0] or 'application/octet-stream'
@@ -224,9 +228,12 @@ def zeile_uebernehmen(row: dict, lauf: Lauf) -> dict:
             store.eintrag(t['id'], 'Meldesystem', 'system', _verlaufstext(row, kopf, False), at=lauf.jetzt)
             _anhaengen(t['id'], fotos, lauf.jetzt, lauf)
             if oeffnen:
-                # wie store.wieder_oeffnen, aber ohne Nachfrage-Termin: die Meldenden sind oft externe Firmen
+                # wie store.wieder_oeffnen, aber ohne Nachfrage-Termin: die Meldenden sind oft externe Firmen.
+                # reopened_at (Marke „Wieder geöffnet“) gibt es erst ab Migration m0010_verlauf_buendeln.
+                marke = ', reopened_at=?' if _hat_spalte('tickets', 'reopened_at') else ''
                 get_db().x("UPDATE tickets SET status=?, next_check=NULL, closed_by=NULL, closed_at=NULL, closed_note='', "
-                           'closed_seen=1, seen_hm=0 WHERE id=?', ('gemeldet' if t['last_hv_action'] else 'neu', t['id']))
+                           f'closed_seen=1, seen_hm=0{marke} WHERE id=?',
+                           ('gemeldet' if t['last_hv_action'] else 'neu', *((lauf.jetzt,) if marke else ()), t['id']))
                 store.eintrag(t['id'], 'Meldesystem', 'system', 'Meldung beim Altbestand-Import wieder geöffnet.', at=lauf.jetzt)
             store.kv_set(schluessel, t['id'])
         lauf.zahlen['zugeordnet'] += 1

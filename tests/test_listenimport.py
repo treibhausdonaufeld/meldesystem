@@ -115,6 +115,8 @@ def test_zuordnen_und_wieder_oeffnen(umgebung, tmp_path):
     assert (z['zugeordnet'], z['wieder_geoeffnet'], z['fehler']) == (1, 1, 2)
     t = store.meldung(alt['id'])
     assert t['status'] == 'neu' and t['next_check'] is None and t['closed_at'] is None
+    if 'reopened_at' in t:  # ab Migration m0010_verlauf_buendeln: Marke „Wieder geöffnet“
+        assert t['reopened_at']
     texte = [e['text'] for e in store.verlauf(t['id'])]
     assert any(x.startswith('Aus dem Altbestand ergänzt (Liste Nr. 178): Heizung und Kühlung') for x in texte)
     assert 'Meldung beim Altbestand-Import wieder geöffnet.' in texte
