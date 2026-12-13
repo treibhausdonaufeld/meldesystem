@@ -44,16 +44,25 @@ cp .env.example .env      # ausfüllen, mindestens PUBLIC_URL, SESSION_SECRET, O
 docker compose up -d      # baut das Image, Daten liegen im Volume meldesystem-daten (/data), Port 8080
 ```
 
+Nur zum Ausprobieren mit Docker, ohne Anmeldung und mit erfundenen Beispielen (nur auf dem eigenen Rechner):
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 -e AUTH_ENABLED=false -e SEED_EXAMPLES=true ghcr.io/treibhausdonaufeld/meldesystem:latest
+```
+
 Fertige Images baut GitHub Actions bei jedem Push auf `main` als `ghcr.io/treibhausdonaufeld/meldesystem:latest`.
 Die App braucht einen Reverse-Proxy mit HTTPS (und Websockets) davor und läuft als **ein** Prozess.
 
-Lokal ohne Docker und ohne Anmeldung (Probebetrieb, Person links wählbar). Die App startet **ohne Beispieldaten**, mit einer
-Platzhalter-Person der Hausmeisterei; erfundene Beispiele gibt es mit `SEED_EXAMPLES=true`:
+Die Anmeldung über authentik ist **standardmäßig eingeschaltet**; ohne `OIDC_CLIENT_ID` und `OIDC_CLIENT_SECRET` startet
+die App dann nicht. Zum Ausprobieren gibt es den Probebetrieb ohne Anmeldung (Person links wählbar), der ausdrücklich mit
+`AUTH_ENABLED=false` eingeschaltet wird. Die App startet **ohne Beispieldaten**, mit einer Platzhalter-Person der
+Hausmeisterei; erfundene Beispiele gibt es zusätzlich mit `SEED_EXAMPLES=true`. Den Probebetrieb nie öffentlich erreichbar
+betreiben: Jede Person kann sich dort als jede andere ausgeben.
 
 ```bash
 uv sync                        # Python 3.15 und alle Abhängigkeiten (inkl. Entwicklungs-Werkzeuge)
 uv sync -U                     # alle Pakete auf die neueste erlaubte Version aktualisieren
-uv run python -m meldesystem   # http://localhost:8080
+AUTH_ENABLED=false SEED_EXAMPLES=true uv run python -m meldesystem   # Probebetrieb mit Beispielen: http://localhost:8080
 uv run pytest                  # Tests
 uv run ruff check meldesystem tests main.py
 ```
@@ -117,9 +126,11 @@ Gewerk, Nachrichten und Maßnahmen rechts. Drucken bzw. PDF über den Browser (e
 ## Anmeldung über authentik
 
 In authentik (`auth.treibhausdonaufeld.at`) einen OAuth2/OpenID-Provider mit Anwendung „meldesystem“ anlegen,
-Redirect-URI `PUBLIC_URL/auth/callback`, Scopes `openid email profile`. Client-ID und -Secret in `.env`, dazu
-`AUTH_ENABLED=true`. Die angemeldete Person wird über den authentik-Namen (`authentik_username` aus der
-Organisations-API), den Nextcloud-Benutzernamen oder die Email einem Mitglied zugeordnet. Wer in einer Gruppe aus
+Redirect-URI `PUBLIC_URL/auth/callback`, Scopes `openid email profile`. Client-ID und -Secret in `.env`
+(`AUTH_ENABLED=true` ist die Voreinstellung). Die angemeldete Person wird nur über den Benutzernamen einem Mitglied
+zugeordnet: authentik-Name (`authentik_username` aus der Organisations-API) oder Nextcloud-Benutzername. Die Email wird
+bewusst nicht zum Zuordnen benutzt, weil sie in authentik nicht bestätigt sein muss; wer über keinen der beiden Namen
+gefunden wird, bekommt eine eigene Person ohne Rechte. Wer in einer Gruppe aus
 `HAUSMEISTEREI_GROUPS` ist (auch über eine übergeordnete Gruppe oder das `groups`-Claim von authentik), bekommt
 die Hausmeisterei-Ansicht. Mit `AUTH_ENABLED=false` läuft der Probebetrieb ohne Anmeldung: nie öffentlich betreiben.
 
@@ -291,3 +302,13 @@ Nummern (`07-2026-001`) wurden beim Update neu vergeben; Antworten, die noch die
 zugeordnet. Kennt die HV eine Meldung, bekommt sie beim Abschluss automatisch eine kurze Email „Erledigt: …“.
 Was nicht zuzuordnen ist, steht im Posteingang und wird dort einer Meldung zugeordnet; spätere Antworten im selben
 Faden landen dann von selbst dort.
+
+## Lizenz
+
+Der Quellcode steht unter der [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). Wer eine veränderte
+Fassung als Web-Dienst für andere betreibt, muss deren Quellcode den Nutzenden zur Verfügung stellen.
+
+Ausgenommen sind Name und Logos des Treibhaus Donaufeld (`meldesystem/static/logo-*.png`, `apple-touch-icon.png`,
+`favicon.svg`): Sie fallen nicht unter die AGPL und dürfen für eigene Installationen nicht verwendet werden; bitte durch
+eigene ersetzen. Die Schrift Kumbh Sans (`meldesystem/static/kumbh-sans-latin-wght.woff2`) steht unter der
+SIL Open Font License 1.1 ([OFL-KumbhSans.txt](meldesystem/static/OFL-KumbhSans.txt)).

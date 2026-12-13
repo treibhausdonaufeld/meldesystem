@@ -7,6 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault('BACKGROUND', '0')
 os.environ.setdefault('SEED_EXAMPLES', '0')
+os.environ.setdefault('AUTH_ENABLED', 'false')  # Tests laufen im Probebetrieb ohne authentik
 
 pytest_plugins = ['nicegui.testing.user_plugin']
 
