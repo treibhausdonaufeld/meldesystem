@@ -338,7 +338,9 @@ Matrix bevorzugt, ohne Matrix-ID Email. Nachtruhe wird über `nicht_vor` beachte
 | Minga verteilt | Direktnachricht mit den eigenen Aufgaben und Ankündigung in den Gruppen-Kanälen |
 
 **Erinnerungen** (`putz_erinnern()` in der Schleife): sobald ein Dienst überfällig ist (`overdue_at`), dann
-**täglich** bis zum Schließen (einmal am Tag, zur Uhrzeit `PUTZ_ERINNERUNG_UHRZEIT`, nie in der Nachtruhe). Danach wird er als verpasst geschlossen (siehe oben).
+**täglich in der Früh um 7:00** bis zum Schließen (einmal am Tag; endet die Nachtruhe einer Person später, kommt die
+Erinnerung erst dann). Die Uhrzeit stellt die **UG Reinigung in der App** ein (`/putzen/koordination` →
+Einstellungen, gespeichert in `kv` als `putz.erinnerung_uhrzeit`); `PUTZ_ERINNERUNG_UHRZEIT` ist nur der Startwert. Danach wird er als verpasst geschlossen (siehe oben).
 Optional (eigene Einstellung im Profil): Erinnerung am Vortag.
 
 Die Texte kommen in `texts.py`, wie die bestehenden Nachrichten.
@@ -372,7 +374,7 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 | `/putzen/minga/<id>` | Minga-Tag: alle Dienste, nehmen, tauschen, abhaken (handytauglich) |
 | `/putzen/statistik` | siehe unten |
 | `/putzen/meldungen` | nur UG Reinigung: Putzmeldungen mit den drei Entscheidungen |
-| `/putzen/koordination` | nur UG Reinigung: Ausnahmen, Pausen-Übersicht, Minga, unvergebene/überfällige Dienste, Umverteilen, Material |
+| `/putzen/koordination` | nur UG Reinigung: Ausnahmen, Pausen-Übersicht, Minga, unvergebene/überfällige Dienste, Umverteilen, Material; **Einstellungen** (Uhrzeit der Erinnerung, später weitere Werte wie Vorlauf und Horizont) |
 
 ## Statistik (`/putzen/statistik`)
 
@@ -392,7 +394,7 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 | `PUTZ_ENABLED` | `true` | Putzsystem ein/aus |
 | `PUTZ_VORLAUF_TAGE` | `7` | Mindestabstand zwischen Eintragung und Fälligkeit |
 | `PUTZ_HORIZONT_TAGE` | `14` | wie weit im Voraus geplant wird |
-| `PUTZ_ERINNERUNG_UHRZEIT` | `18` | Stunde der täglichen Erinnerung bei Überfälligkeit |
+| `PUTZ_ERINNERUNG_UHRZEIT` | `7` | Startwert für die Stunde der täglichen Erinnerung (danach in der App durch die UG Reinigung änderbar) |
 | `PUTZ_UEBERFAELLIG_ANTEIL` | `0.5` | überfällig nach diesem Anteil der Zeit bis zum nächsten Termin |
 | `PUTZ_GRUPPE_TAGE` | `3` | an eine Gruppe vergeben: so lange, bis es zurück an die UG Reinigung geht |
 | `PUTZ_GROUPS` | `UG Reinigung` | Gruppe(n) der Koordination und Verwaltung |
@@ -440,7 +442,8 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 19. Neue Tätigkeiten sind **sofort aktiv**, ohne Freigabe.
 20. Gemeinschaftsräume ohne Gruppe: standardmäßig **UG Reinigung**.
 21. **Lagerbestand** für Putzmaterial; Mitglieder können **fehlendes Material melden**.
-22. Überfällige Dienste: Erinnerung **täglich** bis zum Schließen.
+22. Überfällige Dienste: Erinnerung **täglich um 7:00** bis zum Schließen; die Uhrzeit stellt die UG Reinigung in der
+    App ein.
 
 ## Offene Fragen
 
