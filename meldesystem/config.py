@@ -113,6 +113,8 @@ class Settings:
         self.putz_ueberfaellig_anteil = min(0.95, max(0.05, _float('PUTZ_UEBERFAELLIG_ANTEIL', 0.5)))
         self.putz_pause_max_wochen = _int('PUTZ_PAUSE_MAX_WOCHEN', 12)
         self.putz_lager_raum = e('PUTZ_LAGER_RAUM', 'Viertelkammer').strip()
+        # Startwert: automatisches Anlegen und Verteilen der Dienste (zum Start aus; die UG Reinigung schaltet es in der App ein)
+        self.putz_automatik = _bool('PUTZ_AUTOMATIK', False)
 
         # Zeitplan
         self.scheduler_seconds = _int('SCHEDULER_SECONDS', 60)

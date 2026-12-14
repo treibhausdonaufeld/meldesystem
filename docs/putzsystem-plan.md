@@ -456,6 +456,7 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
 | `PUTZ_ENABLED` | `true` | Putzsystem ein/aus |
+| `PUTZ_AUTOMATIK` | `false` | Startwert: Dienste automatisch anlegen und verteilen. Zum Start aus; die UG Reinigung sieht in der Koordination eine Vorschau und schaltet die Automatik dort ein |
 | `PUTZ_VORLAUF_TAGE` | `7` | Mindestabstand zwischen Eintragung und Fälligkeit |
 | `PUTZ_HORIZONT_TAGE` | `14` | wie weit im Voraus geplant wird |
 | `PUTZ_ERINNERUNG_UHRZEIT` | `7` | Startwert für die Stunde der täglichen Erinnerung (danach in der App durch die UG Reinigung änderbar) |
@@ -480,6 +481,13 @@ Neuer Navigationsbereich **„🧹 Putzen“** in der linken Leiste (für alle):
 7. **Minga:** anlegen (verteilt oder unverteilt), anmelden, Minga-Tag-Seite, abschließen.
 8. **Statistik:** Seite, Summen, CSV-Export.
 9. **Doku:** README-Tabelle, KONZEPT.md, Beispieldaten in `beispiele.py` (für `SEED_EXAMPLES=true`).
+
+## Start (14.12.2026)
+
+Zum Start ist die **automatische Planung aus**: es werden keine regelmäßigen Dienste angelegt oder verteilt. Die UG Reinigung
+sieht unter „Koordination Putzen“ eine **Vorschau** (je Tätigkeit erster Termin mit Fenster, die nächsten Termine, Dauer,
+wie viele Personen in Frage kommen) und schaltet die Automatik dort nach einer Rückfrage ein (und bei Bedarf wieder aus;
+eingetragene Dienste bleiben). Putzmeldungen, einmalige Dienste und Minga funktionieren auch ohne Automatik.
 
 ## Entscheidungen (13.12.2026)
 

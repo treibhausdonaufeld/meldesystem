@@ -189,7 +189,8 @@ def laden() -> bool:
 
 
 def _putz_beispiele() -> None:
-    """Putzsystem: Vollmitglieder, Tätigkeiten, erledigte Dienste der letzten Wochen (für die Statistik) und der Plan."""
+    """Putzsystem: Vollmitglieder, Tätigkeiten, erledigte Dienste der letzten Wochen (für die Statistik) und – mit
+    eingeschalteter Automatik – der Plan."""
     db = get_db()
     db.x("UPDATE persons SET member_kind='mitglied'")
     db.x("UPDATE persons SET cleaning_exempt=1, cleaning_exempt_reason='Beispiel: gesundheitliche Gründe', cleaning_exempt_by='aylin' WHERE id='karlsson'")
@@ -219,4 +220,4 @@ def _putz_beispiele() -> None:
              (wer, fertig - 9 * TAG, status, fertig if status == 'erledigt' else None, wer if status == 'erledigt' else None,
               (t['minutes'] + (i % 5 - 2) * 5) if status == 'erledigt' else None, did))
     putz.material_melden(putz.materialien()[0]['id'], 'leer', store.person('selma'), 'Flasche in der Waschküche ist leer.')
-    putz.planen()
+    putz.planen()  # nur mit PUTZ_AUTOMATIK=true; sonst zeigt die Koordination die Vorschau

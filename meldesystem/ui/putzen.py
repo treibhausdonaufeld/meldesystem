@@ -752,6 +752,82 @@ def putzmeldungen_seite(request: Request):
 
 
 # ---------- Koordination (UG Reinigung) ----------
+def automatik_dialog(p: dict, nachher) -> None:
+    """Automatik einschalten nur nach Rückfrage: ab dann werden Dienste angelegt, verteilt und per Matrix angekündigt."""
+    n = sum(1 for v in putz.vorschau() if v['im_horizont'])
+    with ui.dialog() as dlg, ui.card().classes('gap-2').style('max-width: 520px'):
+        ui.label('Automatische Planung einschalten?').classes('karte-titel')
+        ui.label(f'Ab dann legt das System die regelmäßigen Putzdienste selbst an, verteilt sie zufällig und benachrichtigt '
+                 f'die Personen per Matrix. Beim ersten Lauf {"wird" if n == 1 else "werden"} {mz(n, "Dienst", "Dienste")} angelegt.')
+        with ui.row().classes('w-full justify-end gap-2'):
+            ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
+
+            def ein():
+                putz.einstellungen_setzen(p, automatik=True)
+                dlg.close()
+                ui.notify(f'Automatische Planung ist eingeschaltet. {mz(putz.planen(), "Dienst", "Dienste")} angelegt.', type='positive')
+                nachher()
+            ui.button('Einschalten', on_click=ein).props('unelevated color=primary no-caps')
+    dlg.open()
+
+
+def planung_karte(p: dict, nachher) -> None:
+    """Automatik an/aus und Vorschau: was der Planer anlegen würde (zum Start ist die Automatik aus)."""
+    an = putz.automatik()
+    e = putz.einstellungen()
+    with ui.column().classes('karte gap-2 q-mb-md'):
+        with ui.row().classes('w-full items-center gap-2'):
+            ui.label('🗓️ Automatische Planung').classes('karte-titel col')
+            pill('eingeschaltet' if an else 'ausgeschaltet', 's-erledigt' if an else 's-gemeldet')
+        if an:
+            ui.label(f'Das System legt die regelmäßigen Dienste bis {e["horizont"]} Tage im Voraus an (mindestens {e["vorlauf"]} Tage Vorlauf), '
+                     'verteilt sie und benachrichtigt die Personen.').classes('hint')
+
+            def aus():
+                putz.einstellungen_setzen(p, automatik=False)
+                ui.notify('Automatische Planung ist ausgeschaltet. Bereits eingetragene Dienste bleiben.', type='info')
+                nachher()
+            with ui.row().classes('gap-2'):
+                ui.button('Jetzt planen', on_click=lambda: (ui.notify(f'{mz(putz.planen(), "neuer Dienst", "neue Dienste")} angelegt.'), nachher())) \
+                    .props('flat no-caps')
+                ui.button('Automatik ausschalten', on_click=aus).props('unelevated no-caps').classes('knopf')
+        else:
+            ui.label('Noch werden keine Dienste automatisch angelegt oder verteilt. Die Vorschau zeigt, was beim Einschalten passieren würde. '
+                     'Putzmeldungen und Minga funktionieren auch ohne Automatik.').classes('hint')
+            ui.button('Automatik einschalten …', on_click=lambda: automatik_dialog(p, nachher)).props('unelevated color=primary no-caps')
+        vs = putz.vorschau()
+        if not vs:
+            ui.label('Noch keine regelmäßigen Tätigkeiten erfasst (unter „Putztätigkeiten“).').classes('hint')
+            return
+        ui.label('Vorschau' + (' (nächster Lauf)' if an else ' – so würde der erste Lauf aussehen')).classes('feld-label q-mt-sm')
+        def kurz(d) -> str:
+            return putz.tag_text(d, kurz=True)
+        zeilen = []
+        for v in vs:
+            t = v['task']
+            if v['offen']:
+                termin, stand = kurz(v['offen']['due']), 'schon eingetragen'
+            elif not v['termin']:
+                termin, stand = '–', 'kein Termin'
+            else:
+                termin = f'{kurz(v["frueh"])} – {kurz(v["faellig"])}' if v['frueh'] != v['faellig'] else kurz(v['faellig'])
+                stand = 'wird angelegt' if v['im_horizont'] else 'später'
+            zeilen.append({'id': t['id'], 'taetigkeit': f'{t["room"]}: {t["title"]}', 'haeufigkeit': putz.haeufigkeit_text(t),
+                           'termin': termin, 'danach': ', '.join(kurz(x) for x in v['folgende']),
+                           'dauer': putz.minuten_text(t['minutes']), 'personen': v['kandidaten'], 'stand': stand})
+        ui.table(columns=[{'name': 'taetigkeit', 'label': 'Tätigkeit', 'field': 'taetigkeit', 'align': 'left', 'sortable': True},
+                          {'name': 'haeufigkeit', 'label': 'Häufigkeit', 'field': 'haeufigkeit', 'align': 'left'},
+                          {'name': 'termin', 'label': 'Erster Termin', 'field': 'termin', 'align': 'left'},
+                          {'name': 'danach', 'label': 'Weitere Termine', 'field': 'danach', 'align': 'left'},
+                          {'name': 'dauer', 'label': 'Dauer', 'field': 'dauer', 'align': 'right', 'style': 'white-space: nowrap'},
+                          {'name': 'personen', 'label': 'In Frage', 'field': 'personen', 'align': 'right'},
+                          {'name': 'stand', 'label': 'Stand', 'field': 'stand', 'align': 'left'}],
+                 rows=zeilen, row_key='id', pagination=25).props('flat dense wrap-cells').classes('w-full')
+        n = sum(1 for v in vs if v['im_horizont'] and not v['offen'])
+        ui.label(f'{mz(n, "Dienst", "Dienste")} {"würden" if not an and n != 1 else "würde" if not an else "werden"} jetzt angelegt. '
+                 '„In Frage“: Personen im Pool ohne Ausnahme, Pause oder „kann ich nicht“.').classes('hint')
+
+
 @ui.page('/putzen/koordination')
 def koordination_seite(request: Request):
     with seite(request, 'Koordination Putzen') as p:
@@ -764,6 +840,7 @@ def koordination_seite(request: Request):
         @ui.refreshable
         def inhalt():
             titel('Koordination Putzen', 'UG Reinigung: unverteilte und überfällige Dienste, Minga, Ausnahmen, Sperrzeiten, Einstellungen.')
+            planung_karte(p, inhalt.refresh)
             offen = putz.offene_dienste()
             problem = [d for d in offen if not d['person_id'] or d['ueberfaellig']]
             with ui.column().classes('karte gap-2 q-mb-md'):
@@ -842,7 +919,6 @@ def koordination_seite(request: Request):
                                               horizont=int(horizont.value or 14), gruppe_tage=int(gtage.value or 3))
                     ui.notify('Gespeichert.', type='positive')
                 ui.button('Einstellungen speichern', on_click=speichern).props('unelevated color=primary no-caps')
-                ui.button('Jetzt planen', on_click=lambda: ui.notify(f'{mz(putz.planen(), "neuer Dienst", "neue Dienste")} angelegt.')).props('flat no-caps')
         inhalt()
 
 

@@ -72,7 +72,8 @@ def einstellungen() -> dict:
             'lager_raum': e.get('lager_raum') or settings.putz_lager_raum,
             'vorlauf': int(e.get('vorlauf', settings.putz_vorlauf_tage)),
             'horizont': int(e.get('horizont', settings.putz_horizont_tage)),
-            'gruppe_tage': int(e.get('gruppe_tage', settings.putz_gruppe_tage))}
+            'gruppe_tage': int(e.get('gruppe_tage', settings.putz_gruppe_tage)),
+            'automatik': bool(e.get('automatik', settings.putz_automatik))}
 
 
 def einstellungen_setzen(p: dict, **werte) -> None:
@@ -81,6 +82,7 @@ def einstellungen_setzen(p: dict, **werte) -> None:
     e['erinnerung_uhrzeit'] = max(0, min(23, int(e['erinnerung_uhrzeit'])))
     e['vorlauf'] = max(0, int(e['vorlauf']))
     e['horizont'] = max(e['vorlauf'] + 1, int(e['horizont']))
+    e['automatik'] = bool(e['automatik'])
     store.kv_set('putz.einstellungen', e)
     store.bump()
 
@@ -731,29 +733,42 @@ def dienst_anlegen(t: dict, geplant: date, minga_id: int | None = None, ticket_i
                       (t['id'], minga_id, ticket_id, iso(geplant), iso(frueh), iso(faellig), iso(ueber), iso(schluss), domain.jetzt())).lastrowid
 
 
-def planen() -> int:
+def _naechster_plantermin(t: dict, start: date) -> date | None:
+    """Termin, den der Planer für eine Tätigkeit als nächstes anlegen würde (None: es gibt schon einen offenen Dienst)."""
+    letzte = get_db().one('SELECT * FROM cleaning_duties WHERE task_id=? AND minga_id IS NULL ORDER BY planned DESC, id DESC LIMIT 1', (t['id'],))
+    if letzte and letzte['status'] == 'geplant' and tag(letzte['due']) >= heute():
+        return None  # höchstens ein noch nicht fälliger Dienst je Tätigkeit
+    if letzte:
+        basis = date.fromtimestamp(letzte['done_at']) if t['freq'] == 'interval' and letzte['done_at'] else tag(letzte['planned'])
+        nxt = naechster_termin(t, basis)
+    else:
+        nxt = naechster_termin(t, start, inklusiv=True)
+    if nxt and nxt < start:
+        nxt = naechster_termin(t, start, inklusiv=True)
+    for _ in range(400):
+        if not nxt or not in_sperrzeit(nxt):
+            break
+        nxt = naechster_termin(t, nxt)
+    return nxt
+
+
+def automatik() -> bool:
+    """Automatisches Anlegen und Verteilen der regelmäßigen Dienste (zum Start aus, die UG Reinigung schaltet es ein)."""
+    return einstellungen()['automatik']
+
+
+def planen(erzwingen: bool = False) -> int:
     """Legt für alle regelmäßigen Tätigkeiten die nächsten Dienste an (bis zum Horizont, nie näher als der Vorlauf)
-    und verteilt sie. Gibt die Zahl neuer Dienste zurück."""
+    und verteilt sie. Nur mit eingeschalteter Automatik (oder erzwingen). Gibt die Zahl neuer Dienste zurück."""
+    if not (automatik() or erzwingen):
+        return 0
     e = einstellungen()
     start, ende = heute() + timedelta(days=e['vorlauf']), heute() + timedelta(days=e['horizont'])
     n = 0
     for t in taetigkeiten():
         if t['freq'] not in ('interval', 'weekly', 'monthly'):
             continue
-        letzte = get_db().one('SELECT * FROM cleaning_duties WHERE task_id=? AND minga_id IS NULL ORDER BY planned DESC, id DESC LIMIT 1', (t['id'],))
-        if letzte and letzte['status'] == 'geplant' and tag(letzte['due']) >= heute():
-            continue  # höchstens ein noch nicht fälliger Dienst je Tätigkeit
-        if letzte:
-            basis = date.fromtimestamp(letzte['done_at']) if t['freq'] == 'interval' and letzte['done_at'] else tag(letzte['planned'])
-            nxt = naechster_termin(t, basis)
-        else:
-            nxt = naechster_termin(t, start, inklusiv=True)
-        if nxt and nxt < start:
-            nxt = naechster_termin(t, start, inklusiv=True)
-        for _ in range(400):
-            if not nxt or not in_sperrzeit(nxt):
-                break
-            nxt = naechster_termin(t, nxt)
+        nxt = _naechster_plantermin(t, start)
         if nxt and nxt <= ende:
             with get_db().tx():
                 did = dienst_anlegen(t, nxt)
@@ -763,6 +778,35 @@ def planen() -> int:
     if n:
         store.bump()
     return n
+
+
+def vorschau(weitere: int = 3) -> list[dict]:
+    """Was der Planer jetzt anlegen würde, ohne etwas zu speichern oder zu verteilen: je regelmäßiger Tätigkeit der
+    nächste Termin mit Fenster und die folgenden Termine; dazu, wer derzeit dafür in Frage käme."""
+    e = einstellungen()
+    start, ende = heute() + timedelta(days=e['vorlauf']), heute() + timedelta(days=e['horizont'])
+    menschen = [p for p in pool() if not ausgenommen(p) and not pausiert(p)]
+    aus = []
+    for t in taetigkeiten():
+        if t['freq'] not in ('interval', 'weekly', 'monthly'):
+            continue
+        nxt = _naechster_plantermin(t, start)
+        offen = None if nxt else get_db().one("SELECT * FROM cleaning_duties WHERE task_id=? AND status='geplant' AND minga_id IS NULL "
+                                               'ORDER BY planned DESC LIMIT 1', (t['id'],))
+        folgende, x = [], nxt
+        for _ in range(weitere):
+            x = naechster_termin(t, x) if x else None
+            if not x:
+                break
+            folgende.append(x)
+        nicht = {r['person_id'] for r in get_db().q(
+            "SELECT person_id FROM cleaning_prefs WHERE mode='nicht' AND ((kind='task' AND ref=?) OR (kind='room' AND ref=?) OR (kind='material' "
+            "AND ref IN (SELECT CAST(material_id AS TEXT) FROM cleaning_task_materials WHERE task_id=?)))", (str(t['id']), t['room'], t['id']))}
+        frueh, faellig = fenster(t, nxt) if nxt else (None, None)
+        aus.append({'task': t, 'termin': nxt, 'frueh': frueh, 'faellig': faellig, 'im_horizont': bool(nxt and nxt <= ende),
+                    'folgende': folgende, 'offen': offen, 'kandidaten': sum(1 for p in menschen if p['id'] not in nicht)})
+    aus.sort(key=lambda v: (v['termin'] or date.max, v['task']['room'], v['task']['title']))
+    return aus
 
 
 # ---------- Aktionen an Diensten ----------
@@ -962,12 +1006,12 @@ def gruppen_rueckfall() -> int:
 
 
 def hintergrund() -> dict:
-    """Aus der Worker-Schleife: Planen höchstens stündlich, Schließen, Rückfall und Erinnerungen bei jedem Lauf."""
+    """Aus der Worker-Schleife: Planen höchstens stündlich (nur mit Automatik), Schließen, Rückfall und Erinnerungen bei jedem Lauf."""
     aus = {}
     if not settings.putz_enabled:
         return aus
     zuletzt = store.kv_get('putz.geplant_um') or 0
-    if domain.jetzt() - zuletzt >= 3600:
+    if automatik() and domain.jetzt() - zuletzt >= 3600:
         store.kv_set('putz.geplant_um', domain.jetzt())
         aus['geplant'] = planen()
     aus['verpasst'] = schliessen()

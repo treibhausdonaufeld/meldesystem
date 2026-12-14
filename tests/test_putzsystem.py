@@ -34,6 +34,7 @@ def haus(umgebung, monkeypatch):
     d.x("UPDATE rooms SET group_name='Raumteam Waschküche' WHERE name='Waschküche'")
     d.x("INSERT INTO rooms(name,icon,kind,area,sort,label,source) VALUES('Viertelkammer','📦','common','Keller',300,'Viertelkammer','org')")
     uhr = Uhr(monkeypatch, datetime(2027, 1, 4, 10, 0))
+    store.kv_set('putz.einstellungen', {'automatik': True})  # in den meisten Tests geplant wie im Betrieb
     return uhr
 
 
@@ -247,6 +248,24 @@ def test_erinnerung_am_vortag(haus):
     assert len(putz_nachrichten(pid)) == vorher + 1
 
 
+def test_automatik_zum_start_aus_mit_vorschau(haus):
+    store.kv_set('putz.einstellungen', {})
+    assert not putz.automatik()
+    woechentlich()
+    putz.vorlieben_setzen('ben', 'room', 'nicht', ['Waschküche'])
+    assert putz.planen() == 0 and putz.hintergrund().get('geplant') is None and not putz.dienste()
+    vs = putz.vorschau()
+    assert len(vs) == 1 and vs[0]['termin'] == date(2027, 1, 15) and vs[0]['im_horizont'] and len(vs[0]['folgende']) == 3
+    assert vs[0]['kandidaten'] == len(putz.pool()) - 1  # Ben kann nicht in der Waschküche
+    assert not putz.dienste()  # die Vorschau legt nichts an
+    with pytest.raises(putz.KeinRecht):
+        putz.einstellungen_setzen(P('ben'), automatik=True)
+    putz.einstellungen_setzen(P('aylin'), automatik=True)
+    assert putz.planen() == 1
+    v = putz.vorschau()[0]
+    assert v['termin'] is None and v['offen']
+
+
 def test_ueberfaellig_noch_erledigen(haus):
     woechentlich()
     putz.planen()
@@ -434,7 +453,7 @@ async def test_seiten(user: User, haus) -> None:
     for pfad, text in [('/putzen', 'Meine Putzdienste'), ('/putzen/alle', 'Boden wischen'), (f'/putzen/dienst/{d["id"]}', 'Was ist zu tun?'),
                        ('/putzen/raeume', 'Waschküche'), ('/putzen/profil', 'Am Tag vor der Fälligkeit erinnern'), ('/putzen/material', 'Einkaufsliste'),
                        ('/putzen/statistik', 'Wer hat wann was geputzt'), ('/putzen/meldungen', 'Keine offenen Putzmeldungen'),
-                       ('/putzen/koordination', 'Sperrzeiten'), ('/neu', 'Putzbedarf')]:
+                       ('/putzen/koordination', 'Automatische Planung'), ('/neu', 'Putzbedarf')]:
         await user.open(pfad)
         await user.should_see(text)
     app.storage.user['dev_uid'] = 'ben'
@@ -469,7 +488,7 @@ def test_beispieldaten(tmp_path, monkeypatch):
         assert len(putz.taetigkeiten()) >= 8
         st = putz.statistik(*putz.zeitraum('alles'))
         assert st['gesamt'] > 0 and st['personen']
-        assert putz.offene_dienste() and putz.ist_admin(store.person('aylin'))
+        assert not putz.offene_dienste() and putz.vorschau() and putz.ist_admin(store.person('aylin'))  # Automatik zum Start aus
         assert not d.q("SELECT 1 FROM outbox WHERE status='offen'")  # Beispiele verschicken nichts
     finally:
         d.close()
