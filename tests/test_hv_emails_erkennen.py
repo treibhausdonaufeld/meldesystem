@@ -29,12 +29,17 @@ def test_altbestand_email_an_hv_zaehlt(meldung):
     assert NICHTS not in z['quintessenz']
     assert any(s.startswith('Die Hausverwaltung ist seit ') and 'eine Antwort fehlt noch' in s for s in z['quintessenz'])
     assert [f['titel'] for f in z['faeden'] if f['art'] == 'raus'] == ['Hausmeisterei Treibhaus Donaufeld an die Hausverwaltung']
+    # Stand noch „Noch nicht gemeldet“: kein Widerspruch „ist informiert“ / „noch nicht weitergegeben“
+    assert not any('noch nicht weitergegeben' in s for s in z['quintessenz'])
+    assert any('steht aber noch auf „Noch nicht gemeldet“' in s for s in z['quintessenz'])
+    assert z['naechst'].startswith('Stand auf „Gemeldet und in Bearbeitung“ setzen')
 
 
 def test_email_an_andere_zaehlt_nicht(meldung):
     _email(meldung, 'Hausmeisterei Treibhaus Donaufeld', 'hm', 'Email an … (Altbestand): Heizung',
            'hausmeisterei@treibhaus.example', 'peter@example.org')
-    assert NICHTS in _blick(meldung)['quintessenz']
+    z = _blick(meldung)
+    assert NICHTS in z['quintessenz'] and any('noch nicht weitergegeben' in s for s in z['quintessenz'])
 
 
 def test_vorstand_an_hv_mit_hausmeisterei_in_kopie(meldung):

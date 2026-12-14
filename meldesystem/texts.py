@@ -280,6 +280,9 @@ def zusammenfassung(t: dict) -> dict:
     elif offen_m:
         saetze.append('Die Hausmeisterei kümmert sich jetzt selbst darum.')
         naechst = f'{"; ".join(x["what"] or "Hausmeister machen das" for x in offen_m)}. Danach als erledigt abhaken und {m["vorname"]} Bescheid geben.'
+    elif t['status'] == 'neu' and an_hv:
+        saetze.append('Die Hausverwaltung hat per Email davon erfahren, die Meldung steht aber noch auf „Noch nicht gemeldet“.')
+        naechst = 'Stand auf „Gemeldet und in Bearbeitung“ setzen oder selbst erledigen („Hausmeister machen das“).'
     elif t['status'] == 'neu':
         saetze.append('Es liegt im Moment bei der Hausmeisterei: Die Meldung ist noch nicht weitergegeben.')
         naechst = 'An die Hausverwaltung melden oder selbst erledigen („Hausmeister machen das“).'
