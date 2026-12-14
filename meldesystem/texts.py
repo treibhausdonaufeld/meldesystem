@@ -186,6 +186,7 @@ def bestaetigung_matrix(t: dict) -> str:
 # ---------- Zusammenfassung des Verlaufs ----------
 _RAUS = re.compile(r'^(Sehr geehrte|Hallo|Liebe[rs]? |Guten |Ticket |Betrifft:|Ort:|Dringlichkeit:|Gemeldet am:|Ansprechperson|Kontakt:|─)')
 _ENDE = re.compile(r'^(Mit freundlichen|Vielen Dank|Liebe Grüße|Freundliche Grüße|Beste Grüße|Ihre Hausverwaltung|Deine Hausmeisterei)')
+_ADRESSE = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 
 
 def kern(text: str, n: int = 230) -> str:
@@ -228,7 +229,19 @@ def zusammenfassung(t: dict) -> dict:
     def kurz(at):
         return datetime.fromtimestamp(at).strftime('%d.%m.')
 
-    an_hv = [e for e in lauf if e['kind'] == 'hm' and re.search(r'an die Hausverwaltung (gesendet|gemeldet)', e['text'])]
+    def an_die_hv(e) -> bool:
+        """Nachricht an die Hausverwaltung: aus der App gesendet oder eine Email an eine ihrer Adressen,
+        z. B. aus dem Postfach-Altbestand oder vom Vorstand mit der Hausmeisterei in Kopie."""
+        if e['kind'] == 'hv':
+            return False
+        if e['kind'] == 'hm' and re.search(r'an die Hausverwaltung (gesendet|gemeldet)', e['text']):
+            return True
+        d = store.dokument(e['document_id']) if e['document_id'] else None
+        if not d or d['kind'] != 'email' or any(store.ist_hv_adresse(a) for a in _ADRESSE.findall(d['sender'] or '')):
+            return False
+        return any(store.ist_hv_adresse(a) for a in _ADRESSE.findall(d['recipient'] or ''))
+
+    an_hv = [e for e in lauf if an_die_hv(e)]
     hv_rein = [e for e in lauf if e['kind'] == 'hv']
     faeden = []
     for e in an_hv:
@@ -267,6 +280,9 @@ def zusammenfassung(t: dict) -> dict:
     elif offen_m:
         saetze.append('Die Hausmeisterei kümmert sich jetzt selbst darum.')
         naechst = f'{"; ".join(x["what"] or "Hausmeister machen das" for x in offen_m)}. Danach als erledigt abhaken und {m["vorname"]} Bescheid geben.'
+    elif t['status'] == 'neu' and an_hv:
+        saetze.append('Die Hausverwaltung hat per Email davon erfahren, die Meldung steht aber noch auf „Noch nicht gemeldet“.')
+        naechst = 'Stand auf „Gemeldet und in Bearbeitung“ setzen oder selbst erledigen („Hausmeister machen das“).'
     elif t['status'] == 'neu':
         saetze.append('Es liegt im Moment bei der Hausmeisterei: Die Meldung ist noch nicht weitergegeben.')
         naechst = 'An die Hausverwaltung melden oder selbst erledigen („Hausmeister machen das“).'
