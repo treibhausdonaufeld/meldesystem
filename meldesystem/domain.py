@@ -74,6 +74,29 @@ def ticket_nr(at: float, nr: int) -> str:
     return f'{d.year}-{d.month:02d}-{nr:03d}'
 
 
+# Benutzer-IDs aus Nextcloud/authentik sind oft UUIDs; die sollen nirgends zu sehen sein
+UUID_RE = re.compile(r'\b[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\b', re.I)
+
+
+def ohne_uuid(text: str) -> str:
+    """Entfernt UUIDs aus einem Text, samt leer gebliebener Klammern und doppelter Leerzeichen."""
+    t = UUID_RE.sub('', text or '')
+    t = re.sub(r'\(\s*\)|\[\s*\]|<\s*>', '', t)
+    return re.sub(r'\s{2,}', ' ', t).strip(' -·,@')
+
+
+def anzeigename(*kandidaten: str | None, ersatz: str = 'Unbekannt') -> str:
+    """Der erste Kandidat, der ohne UUID noch etwas hergibt (Anzeigename, Benutzername, Email, Matrix-ID), sonst ersatz.
+    Bei Email und Matrix-ID zählt nur der Teil vor dem Server."""
+    for k in kandidaten:
+        k = str(k or '').strip()
+        if k and ' ' not in k:
+            k = k.removeprefix('mx:').removeprefix('@').split('@')[0].split(':')[0]
+        if n := ohne_uuid(k):
+            return n
+    return ersatz
+
+
 def vorname(name: str) -> str:
     return (name or '').split(' ')[0]
 

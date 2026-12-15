@@ -12,7 +12,7 @@ from typing import Iterable
 from . import texts
 from .config import settings
 from .db import dateien_ordner, datei_unterordner, get_db
-from .domain import (DRINGLICHKEIT, ERFOLG_TAGE, GW_ERINNERN_AB, STATUS, TAG, TICKET_RE, gewerk_vorschlag, hv_nummer, hv_nummer_treffer, jetzt,
+from .domain import (DRINGLICHKEIT, ERFOLG_TAGE, GW_ERINNERN_AB, STATUS, TAG, TICKET_RE, anzeigename, gewerk_vorschlag, hv_nummer, hv_nummer_treffer, jetzt,
                      reihe, ticket_nr, vorname)
 
 
@@ -75,7 +75,7 @@ def person_nach_name(name: str) -> dict | None:
 
 
 def person_anlegen(p: dict) -> dict:
-    felder = {'id': p['id'], 'name': p.get('name') or p['id'], 'authentik': p.get('authentik', ''), 'email': p.get('email', ''),
+    felder = {'id': p['id'], 'name': anzeigename(p.get('name'), p['id']), 'authentik': p.get('authentik', ''), 'email': p.get('email', ''),
               'phone': p.get('phone', ''), 'matrix': p.get('matrix', ''), 'top': str(p.get('top', '') or ''), 'source': p.get('source', 'org'),
               'active': int(p.get('active', 1)), 'hm_claim': int(p.get('hm_claim', 0)), 'created': jetzt()}
     get_db().x(f'INSERT OR IGNORE INTO persons({",".join(felder)}) VALUES({",".join("?" * len(felder))})', list(felder.values()))

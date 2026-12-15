@@ -14,7 +14,7 @@ from nicegui import app
 
 from . import store
 from .config import settings
-from .domain import jetzt
+from .domain import anzeigename, jetzt
 
 log = logging.getLogger('meldesystem.auth')
 oauth = None
@@ -44,7 +44,7 @@ def person_zur_anmeldung(info: dict) -> dict:
     p = get_db().one('SELECT * FROM persons WHERE (authentik=? OR id=?) ORDER BY active DESC', (name, name))
     hm_claim = int(bool(set(info.get('groups') or []) & set(settings.hausmeisterei_groups)))
     if not p:
-        p = store.person_anlegen({'id': name, 'name': info.get('name') or name, 'authentik': name, 'email': mail, 'source': 'login'})
+        p = store.person_anlegen({'id': name, 'name': anzeigename(info.get('name'), name, mail), 'authentik': name, 'email': mail, 'source': 'login'})
     felder = {'hm_claim': hm_claim, 'last_login': jetzt()}
     if mail and not p['email']:
         felder['email'] = mail
