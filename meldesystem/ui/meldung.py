@@ -8,7 +8,7 @@ from nicegui import app, ui
 
 from .. import store, texts
 from ..config import settings
-from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, STATUS, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
+from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, STATUS, UUID_RE, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
 from .layout import abschluss_bestaetigen, drucken, dringlichkeit_chip, sofort, gw_chip, konfetti, leer, live, pill, seite, stand_chip
 from .mieter import dringlichkeit_wahl, kontakt_wahl, ort_auswahl, zusatz_auswahl
 
@@ -110,7 +110,7 @@ def kopieren(wert: str, text: str | None = None) -> ui.label:
     """Wert mit Kopier-Knopf (Telefonnummer, Matrix-ID, Email)."""
     def los():
         ui.clipboard.write(wert)
-        ui.notify(f'„{wert}“ kopiert.')
+        ui.notify('Kopiert.' if UUID_RE.search(wert) else f'„{wert}“ kopiert.')
     return ui.label(f'{text or wert} 📋').classes('kopier').on('click', los).tooltip('Kopieren')
 
 
@@ -175,11 +175,11 @@ def details_karte(t: dict, hm: bool, p: dict, bearbeiten=None) -> None:
                     if w == 'matrix' and m.get('matrix'):
                         with ui.row().classes('gap-1 items-baseline'):
                             ui.label('Matrix/Element:')
-                            kopieren(m['matrix'])
+                            kopieren(m['matrix'], 'Matrix-ID kopieren' if UUID_RE.search(m['matrix']) else None)
                     elif w == 'email' and m.get('email'):
                         with ui.row().classes('gap-1 items-baseline'):
                             ui.label('Email:')
-                            kopieren(m['email'])
+                            kopieren(m['email'], 'Email-Adresse kopieren' if UUID_RE.search(m['email']) else None)
                     else:
                         ui.label(KONTAKT[w])
             feld('Kontakt gewünscht per', wege)

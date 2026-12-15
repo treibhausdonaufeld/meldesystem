@@ -33,7 +33,7 @@ import httpx
 from . import store
 from .config import settings
 from .db import get_db
-from .domain import jetzt
+from .domain import anzeigename, jetzt
 
 log = logging.getLogger('meldesystem.org')
 VORRANG = {'manual': 4, 'org': 3, 'config': 2, 'auto': 1, '': 0, None: 0}
@@ -195,7 +195,7 @@ def uebernehmen(mitglieder: list[dict], gruppen: list[dict], api_raeume: list[di
             gesehen.add(uid)
             alt = store.person(uid)
             authentik = mg.get('authentik_username') or (alt or {}).get('authentik', '')
-            felder = {'name': mg.get('displayname') or uid, 'authentik': authentik, 'top': str(mg.get('top') or (alt or {}).get('top', '') or '').strip(),
+            felder = {'name': anzeigename(mg.get('displayname'), authentik, uid), 'authentik': authentik, 'top': str(mg.get('top') or (alt or {}).get('top', '') or '').strip(),
                       'active': 1, 'source': 'org'}
             if not alt:
                 n_neu += 1
