@@ -273,6 +273,39 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 .kopfkarte h1 {{ margin: 0; font-size: 26px; line-height: 1.2; font-weight: 800; }}
 .beschreibung {{ padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--primary) 9%, var(--soft)); border-left: 5px solid var(--primary);
   white-space: pre-wrap; font-size: 17px; line-height: 1.5; width: 100%; }}
+.tipp {{ padding: 12px 16px; border-radius: 16px; background: color-mix(in srgb, var(--primary) 9%, var(--soft)); border-left: 5px solid var(--primary);
+  font-size: 16px; line-height: 1.45; width: 100%; }}
+.tipp b {{ color: var(--primary); }} .tipp-zeichen {{ font-size: 20px; line-height: 1.2; }}
+/* Meldeseite: Abschnitte in eigenen Rahmen; zweispaltig nur, wenn der Inhaltsbereich (nicht das Fenster) mindestens 860 px breit ist */
+.melden {{ max-width: 1060px; container-type: inline-size; }}
+.melde-raster {{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; width: 100%; }}
+@container (min-width: 860px) {{ .melde-raster {{ grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; }} }}
+.abschnitt {{ background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px 18px; box-shadow: var(--shadow); width: 100%; }}
+.abschnitt-kopf {{ margin-bottom: 2px; }}
+.abschnitt-nr {{ width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--primary); color: var(--on-primary); font-weight: 800; font-size: 17px; }}
+.abschnitt-titel {{ font-weight: 800; font-size: 21px; line-height: 1.25; letter-spacing: -0.01em; }}
+/* Schrift auf der Meldeseite größer (Wunsch Christian 15.12.2026), alles außer den Überschriften; ab 16 px zoomt iOS beim Tippen auch nicht mehr */
+.abschnitt .feld-label {{ font-size: 17px; margin-top: 4px; }}
+.melden .hint {{ font-size: 16px; line-height: 1.45; }}
+.melden .q-field__native, .melden .q-field__input, .melden .q-field__label, .melden .q-field__native span {{ font-size: 17px; }}
+.melden .q-field--dense .q-field__control, .melden .q-field--dense .q-field__marginal {{ min-height: 46px; height: auto; }}
+.melden .q-chip {{ font-size: 15.5px; }}
+.melden .wahlkarte .text-weight-bold {{ font-size: 17px; }}
+.melden .q-uploader__title {{ font-size: 16px; }}
+.melden .tipp {{ font-size: 17px; }}
+.melden .knopf {{ font-size: 15.5px; }}
+.abschnitt .q-field--outlined .q-field__control {{ border-radius: 12px; background: var(--soft); }}
+.abschnitt .top-feld {{ width: 150px; flex: none; }}
+.melder-zeile {{ margin-top: 4px; }}
+.melder-zeile .avatar {{ width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--surface-2); color: var(--primary); font-weight: 800; font-size: 12px; }}
+.abschnitt .chip {{ padding: 7px 16px; font-size: 16.5px; }}
+.wahlkarte.dk {{ border-left: 5px solid var(--rand); }}
+.absende-leiste {{ gap: 16px; }}
+.absende-knopf {{ padding: 6px 28px; font-weight: 700; }}
+@media (max-width: 640px) {{ .absende-leiste {{ flex-direction: column-reverse; align-items: stretch; gap: 8px; }} .absende-knopf {{ width: 100%; }}
+  .absende-leiste .hint {{ text-align: center; }} .abschnitt {{ padding: 14px; }} }}
 .beschreibung .b-kopf {{ display: flex; align-items: center; font-weight: 700; color: var(--muted); font-size: 14.5px; margin-bottom: 4px; white-space: normal; }}
 .meta {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--line);
   width: 100%; }}
@@ -282,6 +315,11 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
   font-weight: 700; width: 100%; transition: border-color .15s, background .15s; background: transparent; color: var(--ink); }}
 .drop:hover {{ border-color: var(--primary); background: var(--surface-2); }}
 .q-uploader.drop-up {{ width: 100%; border: 2px dashed var(--line-strong); border-radius: 12px; box-shadow: none; background: transparent; }}
+/* Plus zum Hinzufügen im Kreis (Wunsch Christian 15.12.2026); Quasar zeigt sonst „add_box“, ein Quadrat. Nur der Knopf mit dem
+   Dateifeld, nicht die Knöpfe zum Leeren der Liste. */
+.q-uploader.drop-up .q-uploader__header .q-btn:has(.q-uploader__input) {{ border-radius: 50%; }}
+.q-uploader.drop-up .q-uploader__header .q-btn:has(.q-uploader__input) .q-icon.material-icons {{ font-size: 0; width: 34px; height: 34px; }}
+.q-uploader.drop-up .q-uploader__header .q-btn:has(.q-uploader__input) .q-icon.material-icons::before {{ content: 'add_circle'; font-size: 32px; line-height: 34px; }}
 .stand-karte {{ border-radius: 16px; padding: 18px; border: 1px solid var(--rand); background: color-mix(in srgb, var(--rand) 10%, var(--surface)); width: 100%; }}
 .wahl {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }}
 .wahlknopf {{ border: 2px solid transparent; border-radius: 12px; padding: 9px 8px; cursor: pointer; font-weight: 700; font-size: 14.5px; background: var(--surface);

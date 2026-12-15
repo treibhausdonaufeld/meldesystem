@@ -33,6 +33,7 @@ async def test_melden_und_rechte(user: User, mit_daten) -> None:
     from nicegui import app
 
     await user.open('/neu')
+    await user.should_see('pro Schaden oder Mangel eine eigene Meldung')
     user.find('Heizung im Schlafzimmer bleibt kalt').type('Licht im Gang flackert')
     user.find('Meldung absenden').click()
     await user.should_see('Licht im Gang flackert')
@@ -44,3 +45,13 @@ async def test_melden_und_rechte(user: User, mit_daten) -> None:
     await user.should_see('nur für die Hausmeisterei')
     await user.open(f'/meldung/{t["id"]}')
     await user.should_see('Du darfst sie nicht sehen', retries=3)
+
+
+async def test_ort_ausserhalb_der_raumliste(user: User, mit_daten) -> None:
+    # Listen-Import oder umbenannter/gelöschter Raum: Die Meldung hat einen Ort, den es in der Raumliste nicht gibt.
+    # Vorher brach die Seite der Hausmeisterei mit „Invalid value“ ab (Fehler 500).
+    t = store.meldung_anlegen(store.person('mira'), 'Feststeller hält nicht', 'Tür fällt zu', 'Viertelküche', 2)
+    assert not store.get_db().one('SELECT 1 FROM rooms WHERE name=?', ('Viertelküche',))
+    await user.open(f'/meldung/{t["id"]}')
+    await user.should_see('Weitere Angaben')
+    await user.should_see('Viertelküche')

@@ -8,7 +8,7 @@ from nicegui import app, ui
 
 from .. import store, texts
 from ..config import settings
-from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, STATUS, UUID_RE, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
+from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, NUR_MELDEN, NUR_MELDEN_TEXT, STATUS, UUID_RE, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
 from .layout import abschluss_bestaetigen, drucken, dringlichkeit_chip, sofort, gw_chip, konfetti, leer, live, pill, seite, stand_chip
 from .mieter import dringlichkeit_wahl, kontakt_wahl, ort_auswahl, zusatz_auswahl
 
@@ -171,6 +171,10 @@ def details_karte(t: dict, hm: bool, p: dict, bearbeiten=None) -> None:
             feld('Ansprechperson für HV und Firmen', ansprech)
 
             def wege():
+                if store.nur_melden(t):
+                    ui.label(NUR_MELDEN_TEXT)
+                    ui.label('Bekommt beim Abschluss automatisch eine kurze Nachricht über Matrix, sonst nichts.').classes('hint')
+                    return
                 for w in store.kontaktwege(t):
                     if w == 'matrix' and m.get('matrix'):
                         with ui.row().classes('gap-1 items-baseline'):
@@ -342,13 +346,13 @@ def bearbeiten_dialog(t: dict, p: dict) -> None:
         ui.label('Meldung bearbeiten').classes('text-h6')
         titel = ui.input('Titel', value=t['title']).props('outlined').classes('w-full')
         text = ui.textarea('Beschreibung', value=t['description']).props('outlined autogrow').classes('w-full')
-        ort = ui.select(ort_auswahl(), label='Ort', value=t['room'], with_input=True).props('outlined').classes('w-full')
+        ort = ui.select(ort_auswahl(t['room']), label='Ort', value=t['room'], with_input=True).props('outlined').classes('w-full')
         ui.label('Wie dringend ist es?').classes('feld-label')
         dring = dringlichkeit_wahl(t['urgency'], gesperrt=bool(t['prio_locked']))
         if t['prio_locked']:
             ui.label('Die Dringlichkeit hat die Hausmeisterei festgelegt.').classes('hint')
         ui.label('Erreichbar über').classes('feld-label')
-        kontakt = kontakt_wahl(store.kontaktwege(t))
+        kontakt = kontakt_wahl([NUR_MELDEN] if store.nur_melden(t) else store.kontaktwege(t), ort)
         zusatz = zusatz_auswahl(t['reporter_id'], t.get('zusatz') or [])
         with ui.row():
             ui.button('Speichern', on_click=lambda: (store.mieter_bearbeiten(t, p, titel.value, text.value, ort.value, dring['v'], kontakt['v'] or ['email'],
@@ -502,7 +506,7 @@ def einstellungen_karte(t: dict, p: dict) -> None:
 def weitere_angaben_karte(t: dict, p: dict) -> None:
     with ui.column().classes('karte gap-2'):
         ui.label('Weitere Angaben').classes('karte-titel')
-        ui.select(ort_auswahl(), label='Ort', value=t['room'], with_input=True,
+        ui.select(ort_auswahl(t['room']), label='Ort', value=t['room'], with_input=True,
                   on_change=lambda e: store.feld_setzen(t, 'room', e.value, p)).props('outlined dense').classes('w-full')
         hvnr = ui.input('Ticketnummer der Hausverwaltung', value=t['hv_nr']).props('outlined dense').classes('w-full')
         hvnr.on('blur', lambda: store.feld_setzen(t, 'hv_nr', (hvnr.value or '').strip(), p))
@@ -736,7 +740,8 @@ def melder_dialog(t: dict, p: dict) -> None:
     with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 680px; max-width: 100%'):
         ui.label(f'Nachricht an {m["name"]}').classes('text-h6')
         mit = [(z, rolle) for z, rolle in store.mitinformierte(t) if z['id'] != p['id']]
-        ui.label(f'Geht über {" und ".join(KONTAKT[k] for k in store.kontaktwege(t))}, wie bei der Meldung gewählt.'
+        ui.label(('„Gar nicht, nur melden“ gewählt; die Nachricht geht trotzdem über Matrix.' if store.nur_melden(t) else
+                  f'Geht über {" und ".join(KONTAKT[k] for k in store.kontaktwege(t))}, wie bei der Meldung gewählt.')
                  + (f' Geht auch an {reihe([f"{z['name']} ({rolle})" for z, rolle in mit])}.' if mit else '')).classes('text-xs text-muted')
         betreff = ui.input('Betreff', value=f'Deine Meldung {t["id"]}: {t["title"]}').props('outlined dense').classes('w-full')
         text = ton_editor(lambda v: texts.mieter(t, p['name'], v), texts.TOENE[:2] + ['knapp mit Ausblick'])

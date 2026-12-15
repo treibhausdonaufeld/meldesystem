@@ -14,6 +14,10 @@ DRINGLICHKEIT = {
 STATUS = {'neu': 'Noch nicht gemeldet', 'gemeldet': 'Gemeldet und in Bearbeitung', 'erledigt': 'Abgeschlossen'}
 STATUS_KURZ = {'neu': 'Nicht gemeldet', 'gemeldet': 'In Bearbeitung', 'erledigt': 'Abgeschlossen'}
 KONTAKT = {'matrix': 'Matrix/Element', 'email': 'Email'}
+# Dritter Kontaktweg, nur außerhalb der Wohnung wählbar (Wunsch Christian 15.12.2026): keine Nachfragen und Nachrichten,
+# beim Abschluss durch die Hausmeisterei nur eine kurze Nachricht über Matrix. Steht als 'keine' in tickets.contact.
+NUR_MELDEN = 'keine'
+NUR_MELDEN_TEXT = 'Gar nicht, nur melden'
 
 GEWERKE = ['Elektrik', 'Sanitär', 'Heizung & Lüftung', 'Fenster & Türen', 'Schlosser', 'Aufzug', 'Boden, Wand & Maler', 'Geräte', 'Sonstiges']
 GEWERK_WORTE = [

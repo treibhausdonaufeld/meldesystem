@@ -174,6 +174,12 @@ def prio_geaendert(t: dict, an_vorname: str, alt: str, neu: str) -> str:
             f'Wenn Du das anders siehst, schreib uns bitte über die Meldung:\n{link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
 
 
+def abschluss_nur_melden(t: dict, an_vorname: str) -> str:
+    """Kurze Nachricht beim Abschluss an Meldende, die „Gar nicht, nur melden“ gewählt haben."""
+    return (f'Hallo {an_vorname},\n\nDeine Meldung {t["id"]} „{t["title"]}“ ({ort(t)}) ist erledigt, die Hausmeisterei hat sie abgeschlossen. '
+            f'Danke fürs Melden!\n\nDen Verlauf siehst Du hier: {link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')
+
+
 def bestaetigung_email(t: dict, an_vorname: str) -> str:
     return (f'Hallo {an_vorname},\n\ndanke für Deine Meldung. Sie ist bei der Hausmeisterei angekommen und hat die Nummer {t["id"]}.\n'
             f'Du kannst einfach auf diese Email antworten, um etwas zu ergänzen.\n\nDen Stand siehst Du hier: {link(t["id"])}\n\nLiebe Grüße\nDeine Hausmeisterei')

@@ -31,6 +31,8 @@ def _wege(dok: dict, p: dict | None) -> list[str]:
         for tid in dok['tickets']:
             t = store.meldung(tid)
             if t and store.gehoert_zu(t, p.get('id', '')):
+                if store.nur_melden(t):  # fest über Matrix, ohne Matrix-Konto per Email
+                    return ['matrix'] if p.get('matrix') else ['email']
                 return store.kontaktwege(t)
     return ['matrix', 'email']
 
@@ -93,7 +95,8 @@ def nachfragen_senden() -> int:
     db = get_db()
     n = 0
     with db.tx():
-        for t in store.meldungen("WHERE status<>'erledigt' AND next_check IS NOT NULL AND next_check<=? AND (check_sent_for IS NULL OR check_sent_for<>next_check)", (jetzt(),)):
+        for t in store.meldungen("WHERE status<>'erledigt' AND next_check IS NOT NULL AND next_check<=? AND (check_sent_for IS NULL OR check_sent_for<>next_check) "
+                                     "AND COALESCE(contact,'')<>'keine'", (jetzt(),)):
             p = store.melder(t)
             dok = store.dokument_anlegen('nachricht', 'Hausmeisterei', p['name'], f'Ist das Problem gelöst? {t["id"]}: {t["title"]}', texts.nachfrage(t, p['vorname']),
                                          [t['id']], empfaenger_id=t['reporter_id'])
@@ -111,6 +114,9 @@ def prio_nachrichten_senden() -> int:
     n = 0
     with db.tx():
         for t in store.meldungen('WHERE prio_change_at IS NOT NULL AND prio_change_at<=?', (jetzt() - PRIO_WARTEZEIT,)):
+            if store.nur_melden(t):  # „Gar nicht, nur melden“: keine Nachricht
+                db.x('UPDATE tickets SET prio_change_at=NULL, prio_change_from=NULL WHERE id=?', (t['id'],))
+                continue
             p = store.melder(t)
             alt, neu = DRINGLICHKEIT.get(t['prio_change_from'], {}).get('lang', '?'), DRINGLICHKEIT[t['urgency']]['lang']
             dok = store.dokument_anlegen('nachricht', 'Hausmeisterei', p['name'], f'Dringlichkeit geändert: {t["id"]}', texts.prio_geaendert(t, p['vorname'], alt, neu),
