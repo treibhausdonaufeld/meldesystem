@@ -133,3 +133,13 @@ def test_zuordnen_nie_an_meldungen_aus_dem_listenimport(umgebung, tmp_path):
     assert (z['neu'], z['zugeordnet'], z['fehler']) == (1, 0, 1)
     assert 'stammt selbst aus einem Listen-Import' in Path(z['bericht']).read_text(encoding='utf-8-sig')
     assert Path(z['bericht']).read_text(encoding='utf-8-sig').splitlines()[1].startswith('8;')
+
+
+def test_zeilenumbrueche_in_zellen_bleiben(umgebung, tmp_path):
+    """Mehrzeilige Beschreibungen (z. B. aus der Heizungs-Datei) dürfen beim Einlesen nicht zusammenkleben."""
+    plan = _plan(tmp_path / 'plan.csv', [{'nr': '1', 'ort': 'Waschküche', 'titel': 'Heizung kalt', 'stand': 'offen',
+                                          'beschreibung': 'Heizung im Bad kalt\n\nDer Heizkörper bleibt seit Montag kalt.'}])
+    zeilen = listenimport.plan_lesen(plan)
+    assert zeilen[0]['beschreibung'] == 'Heizung im Bad kalt\n\nDer Heizkörper bleibt seit Montag kalt.'
+    listenimport.importieren(plan=plan, apply=True, backup=False)
+    assert 'Bad kalt\n\nDer Heizkörper' in _ticket('1')['description']
