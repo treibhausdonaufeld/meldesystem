@@ -18,7 +18,8 @@ class Weiterleitung(Exception):
     pass
 
 
-def _nav(ziel: str, emoji: str, text: str, pfad: str, zahl: int = 0, alarm: bool = False, neu: int = 0, wieder: int = 0) -> None:
+def _nav(ziel: str, emoji: str, text: str, pfad: str, zahl: int = 0, alarm: bool = False, neu: int = 0, wieder: int = 0,
+         einheit: str = '') -> None:
     aktiv = pfad == ziel or (ziel != '/' and pfad.startswith(ziel + '/') and ziel != '/hm')
     with ui.link(target=ziel).classes('nav-item' + (' on' if aktiv else '')):
         ui.label(emoji)
@@ -30,7 +31,7 @@ def _nav(ziel: str, emoji: str, text: str, pfad: str, zahl: int = 0, alarm: bool
                 if wieder:
                     ui.label(f'↺ {wieder}').classes('count wieder').tooltip(f'{wieder} wieder geöffnet')
         elif zahl:
-            ui.label(str(zahl)).classes('count alert' if alarm else 'count')
+            ui.label(f'{zahl}{einheit}').classes(('count alert' if alarm else 'count') + (' mit-einheit' if einheit else ''))
 
 
 def _modus(pfad: str, hm: bool) -> str:
@@ -138,7 +139,7 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
             if modus == 'hm':
                 db = store.get_db()
                 _nav('/hm', '🗂️', 'Alle Meldungen', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status<>'erledigt'", (), 0),
-                     neu=store.zahl_neu(), wieder=store.zahl_wieder_geoeffnet())
+                     neu=store.zahl_neu(), wieder=store.zahl_wieder_geoeffnet(), einheit=' offen')  # „Alle Meldungen 109“ las sich wie alle
                 _nav('/hm/hv', '✉️', 'An HV melden', pfad, db.wert("SELECT COUNT(*) FROM tickets WHERE status='neu'", (), 0), alarm=True)
                 _nav('/hm/posteingang', '📬', 'Posteingang HV', pfad, db.wert('SELECT COUNT(*) FROM inbox WHERE processed=0', (), 0), alarm=True)
                 _nav('/hm/erinnerungen', '⏰', 'Erinnerungen', pfad,

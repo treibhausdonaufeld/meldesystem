@@ -193,6 +193,7 @@ def bestaetigung_matrix(t: dict) -> str:
 _RAUS = re.compile(r'^(Sehr geehrte|Hallo|Liebe[rs]? |Guten |Ticket |Betrifft:|Ort:|Dringlichkeit:|Gemeldet am:|Ansprechperson|Kontakt:|─)')
 _ENDE = re.compile(r'^(Mit freundlichen|Vielen Dank|Liebe Grüße|Freundliche Grüße|Beste Grüße|Ihre Hausverwaltung|Deine Hausmeisterei)')
 _ADRESSE = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
+_WEITER = re.compile(r'an die Hausverwaltung (weiter)?(geleitet|gegeben|gemeldet|geschickt|gesendet)', re.I)
 
 
 def kern(text: str, n: int = 230) -> str:
@@ -221,6 +222,10 @@ def zusammenfassung(t: dict) -> dict:
     m = store.melder(t)
     lauf = store.verlauf(t['id'])
     offen = t['status'] != 'erledigt'
+    # Altbestand aus den alten Mängellisten: meldende Person ist nur zugeordnet, das Datum oft der Importtag
+    altbestand = t.get('source') == 'liste'
+    datum_unbekannt = altbestand and any('Datum der ursprünglichen Meldung unbekannt' in e['text'] for e in lauf)
+    durch_hm = (m.get('email') or '').lower() == settings.mail_from.lower()
 
     def tage(a, b=None):
         return max(0, round(((b or jetzt()) - a) / TAG))
@@ -268,9 +273,23 @@ def zusammenfassung(t: dict) -> dict:
             faeden.append((e['at'], {'tag': kurz(e['at']), 'titel': 'Hausmeisterei übernimmt', 'inhalt': e['text'].lstrip('🧰 ').replace('\n', ' '), 'art': 'hm'}))
     faeden = [f for _, f in sorted(faeden, key=lambda x: x[0])]
 
-    saetze = [f'{m["name"]} hat am {kurz(t["created"])} gemeldet ({ort(t)}): {kern(t["description"] or t["title"], 170)}']
-    if not an_hv and not hv_rein:
-        saetze.append('Die Hausverwaltung weiß davon bisher nichts.')
+    # Gesprächsprotokoll, laut dem jemand die Sache an die Hausverwaltung weitergegeben hat (z. B. „Laut Vorstand an die HV weitergeleitet“)
+    indirekt = [e for e in lauf if e['text'].startswith('📞') and e['kind'] != 'hv' and _WEITER.search(e['text'])]
+    kontakt = bool(an_hv or hv_rein or indirekt)
+    was = kern(t['description'] or t['title'], 170)
+    if altbestand:
+        saetze = [f'Aus dem Altbestand übernommen ({ort(t)}{"" if datum_unbekannt else ", Eintrag vom " + kurz(t["created"])}): {was}']
+    elif durch_hm:
+        saetze = [f'Die Hausmeisterei hat am {kurz(t["created"])} eingetragen ({ort(t)}): {was}']
+    else:
+        saetze = [f'{m["name"]} hat am {kurz(t["created"])} gemeldet ({ort(t)}): {was}']
+    if not kontakt:
+        if not altbestand:
+            saetze.append('Die Hausverwaltung weiß davon bisher nichts.')
+        elif offen:
+            saetze.append('Ob die Hausverwaltung davon weiß, ist im Meldesystem nicht vermerkt.')
+    elif not an_hv and not hv_rein:
+        saetze.append(f'Laut Gesprächsprotokoll vom {kurz(indirekt[-1]["at"])} ist die Hausverwaltung informiert.')
     else:
         antw = [f for f in faeden if f.get('reaktion')]
         saetze.append(f'Die Hausverwaltung ist{" seit " + kurz(an_hv[0]["at"]) if an_hv else ""} informiert'
@@ -286,12 +305,22 @@ def zusammenfassung(t: dict) -> dict:
     elif offen_m:
         saetze.append('Die Hausmeisterei kümmert sich jetzt selbst darum.')
         naechst = f'{"; ".join(x["what"] or "Hausmeister machen das" for x in offen_m)}. Danach als erledigt abhaken und {m["vorname"]} Bescheid geben.'
-    elif t['status'] == 'neu' and an_hv:
-        saetze.append('Die Hausverwaltung hat per Email davon erfahren, die Meldung steht aber noch auf „Noch nicht gemeldet“.')
+    elif t['status'] == 'neu' and kontakt:
+        saetze.append('Die Hausverwaltung weiß davon, die Meldung steht aber noch auf „Noch nicht gemeldet“.')
         naechst = 'Stand auf „Gemeldet und in Bearbeitung“ setzen oder selbst erledigen („Hausmeister machen das“).'
     elif t['status'] == 'neu':
         saetze.append('Es liegt im Moment bei der Hausmeisterei: Die Meldung ist noch nicht weitergegeben.')
         naechst = 'An die Hausverwaltung melden oder selbst erledigen („Hausmeister machen das“).'
+    elif not kontakt:
+        # Stand „Gemeldet“ (Altbestand oder von Hand gesetzt), aber nichts im Verlauf, was zur Hausverwaltung ging:
+        # nicht „Die Hausverwaltung ist am Zug“ sagen
+        if altbestand:
+            saetze.append('In den alten Listen gilt der Mangel als gemeldet.')
+            naechst = ('Bei der Hausverwaltung nachfragen, ob der Mangel bekannt ist und wann er behoben wird, '
+                       'oder ihn ihr melden („An die Hausverwaltung melden“).')
+        else:
+            saetze.append('Der Stand sagt „Gemeldet und in Bearbeitung“, eine Nachricht an die Hausverwaltung ist aber nicht vermerkt.')
+            naechst = 'An die Hausverwaltung melden oder, wenn das schon telefonisch passiert ist, ein Gesprächsprotokoll eintragen.'
     elif tage_hv is not None and tage_hv > 7:
         saetze.append(f'Es hängt an der Hausverwaltung: seit {tage_hv} Tagen ist nichts passiert.')
         naechst = f'Bei der Hausverwaltung nachfragen{f" (deren Nummer: {t["hv_nr"]})" if t["hv_nr"] else ""} und um einen Termin bitten. {m["vorname"]} über den Stand informieren.'

@@ -234,12 +234,13 @@ def meldung_seite(request: Request, tid: str):
         @ui.refreshable
         def inhalt():
             x = store.meldung(tid)
-            oberleiste('/hm' if als_hm else '/')
-            kopfkarte(x)
-            if als_hm:
-                hm_ansicht(x, p)
-            else:
-                mieter_ansicht(x, p)
+            with ui.element('div').classes('meldungsseite w-full'):
+                oberleiste('/hm' if als_hm else '/')
+                kopfkarte(x)
+                if als_hm:
+                    hm_ansicht(x, p)
+                else:
+                    mieter_ansicht(x, p)
         inhalt()
         live(inhalt.refresh, 1)
 
