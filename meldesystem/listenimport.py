@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import mimetypes
 import sqlite3
 import time
@@ -78,7 +79,8 @@ def plan_lesen(pfad: str | Path) -> list[dict]:
     kopf = text.split('\n', 1)[0]
     trenn = ';' if kopf.count(';') >= kopf.count(',') else ','
     zeilen = []
-    for row in csv.DictReader(text.splitlines(), delimiter=trenn):
+    # nicht splitlines(): das csv-Modul braucht die Zeilenenden, sonst gehen Zeilenumbrüche innerhalb einer Zelle verloren
+    for row in csv.DictReader(io.StringIO(text, newline=''), delimiter=trenn):
         zeile = {(k or '').strip().lower(): (v or '').strip() for k, v in row.items()}
         if any(zeile.values()):
             zeilen.append(zeile)

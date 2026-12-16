@@ -1,4 +1,5 @@
 """Seiten für alle im Haus: eigene Meldungen, neue Meldung, mein Bereich (für Ansprechpersonen von Räumen)."""
+from contextlib import contextmanager
 from typing import Callable
 
 from fastapi import Request
@@ -6,7 +7,7 @@ from nicegui import ui
 
 from .. import store
 from ..config import settings
-from ..domain import DRINGLICHKEIT, KONTAKT, STATUS, datum, kb
+from ..domain import DRINGLICHKEIT, KONTAKT, NUR_MELDEN, NUR_MELDEN_TEXT, STATUS, datum, kb
 from .layout import abschluss_bestaetigen, dringlichkeit_chip, gw_chip, konfetti, leer, live, pill, seite, stand_chip, titel
 
 
@@ -123,8 +124,13 @@ def zusatz_auswahl(melder_id: str, wert: list[str]) -> ui.select:
                      ).props('outlined dense use-chips').classes('w-full')
 
 
-def ort_auswahl() -> dict[str, str]:
-    return {r['name']: f'{r["icon"]} {r["name"]}' + (f' · {r["area"]}' if r['kind'] == 'common' else '') for r in store.raeume()}
+def ort_auswahl(aktuell: str | None = None) -> dict[str, str]:
+    """Orte zur Auswahl. Steht der Ort einer Meldung nicht (mehr) in der Raumliste (Listen-Import, Raum umbenannt oder gelöscht),
+    bleibt er trotzdem wählbar; sonst bricht das Auswahlfeld mit „Invalid value“ ab."""
+    wahl = {r['name']: f'{r["icon"]} {r["name"]}' + (f' · {r["area"]}' if r['kind'] == 'common' else '') for r in store.raeume()}
+    if aktuell and aktuell not in wahl:
+        wahl[aktuell] = f'{store.raum_icon(aktuell)} {aktuell}'
+    return wahl
 
 
 EINSPRECHEN = """
@@ -153,7 +159,7 @@ def dringlichkeit_wahl(wert: int, gesperrt: bool = False) -> dict:
     @ui.refreshable
     def karten():
         for n, d in DRINGLICHKEIT.items():
-            with ui.element('div').classes('wahlkarte' + (' on' if stand['v'] == n else '')).props('role=radio tabindex=0') \
+            with ui.element('div').classes(f'wahlkarte dk d{n}-rand' + (' on' if stand['v'] == n else '')).props('role=radio tabindex=0') \
                     .on('click', lambda n=n: (stand.update(v=n), karten.refresh()) if not gesperrt else None):
                 ui.element('span').classes('punkt')
                 with ui.column().classes('gap-0'):
@@ -164,19 +170,53 @@ def dringlichkeit_wahl(wert: int, gesperrt: bool = False) -> dict:
     return stand
 
 
-def kontakt_wahl(wert: list[str]) -> dict:
+def kontakt_wahl(wert: list[str], ort: ui.select | None = None) -> dict:
+    """Kontaktwege als Pillen. Mit ort: außerhalb der Wohnung (nicht Wohnung und Balkon) gibt es zusätzlich „Gar nicht, nur melden“;
+    das schließt Matrix und Email aus. Wechselt der Ort zurück in die Wohnung, gilt wieder die Vorgabe."""
     stand = {'v': list(wert)}
+    vorgabe = [k for k in wert if k in KONTAKT] or ['email']
+
+    def nur_melden_moeglich() -> bool:
+        return ort is not None and not store.ist_top_ort(ort.value or '')
 
     @ui.refreshable
     def chips():
-        for k, v in KONTAKT.items():
-            def kippen(k=k):
-                stand['v'] = [x for x in stand['v'] if x != k] if k in stand['v'] else [*stand['v'], k]
-                chips.refresh()
-            ui.label(('✓ ' if k in stand['v'] else '') + v).classes('chip' + (' on' if k in stand['v'] else '')).on('click', kippen)
-    with ui.row().classes('gap-2'):
+        if NUR_MELDEN in stand['v'] and not nur_melden_moeglich():
+            stand['v'] = list(vorgabe)
+        wahl = {**KONTAKT, **({NUR_MELDEN: NUR_MELDEN_TEXT} if nur_melden_moeglich() else {})}
+        with ui.row().classes('gap-2'):
+            for k, v in wahl.items():
+                def kippen(k=k):
+                    if k == NUR_MELDEN:
+                        stand['v'] = [] if NUR_MELDEN in stand['v'] else [NUR_MELDEN]
+                    else:
+                        rest = [x for x in stand['v'] if x != NUR_MELDEN]
+                        stand['v'] = [x for x in rest if x != k] if k in rest else [*rest, k]
+                    chips.refresh()
+                ui.label(('✓ ' if k in stand['v'] else '') + v).classes('chip' + (' on' if k in stand['v'] else '')).on('click', kippen)
+        if NUR_MELDEN in stand['v']:
+            ui.label('Du bekommst nur eine kurze Nachricht über Matrix, wenn die Meldung abgeschlossen ist.').classes('hint')
+    with ui.column().classes('gap-1'):
         chips()
+    if ort is not None:
+        ort.on_value_change(lambda: chips.refresh())
     return stand
+
+
+@contextmanager
+def abschnitt(nr: int, ueberschrift: str, zusatz: str = ''):
+    """Ein Abschnitt der Meldeseite in eigenem Rahmen, mit Nummer und Überschrift."""
+    with ui.column().classes('abschnitt gap-2'):
+        with ui.row().classes('abschnitt-kopf items-center gap-3 no-wrap'):
+            ui.label(str(nr)).classes('abschnitt-nr')
+            ui.label(ueberschrift).classes('abschnitt-titel')
+            if zusatz:
+                ui.label(zusatz).classes('hint')
+        yield
+
+
+def initialen(name: str) -> str:
+    return ''.join(w[0] for w in name.split()[:2]).upper() or '?'
 
 
 @ui.page('/neu')
@@ -185,59 +225,62 @@ def neue_meldung(request: Request):
         if not p:
             return
         dateien: list[tuple[bytes, str, str]] = []
-        ui.button('← Zurück zur Übersicht', on_click=lambda: ui.navigate.to('/')).props('no-caps unelevated dense').classes('knopf q-px-md q-mb-md no-print')
-        titel('Neue Meldung', 'Schaden oder Störung an die Hausmeisterei melden')
-        with ui.column().classes('karte gap-2').style('max-width: 720px'):
-            with ui.row().classes('w-full gap-3 no-wrap'):
-                with ui.column().classes('col gap-1'):
-                    ui.label('Name').classes('feld-label')
-                    ui.input(value=p['name']).props('outlined dense readonly').classes('w-full')
-                with ui.column().classes('col gap-1') as top_spalte:
-                    ui.label('Top').classes('feld-label')
-                    alle_tops = {t['name']: t['label'] or f'Top {t["name"]}' for t in store.tops()}
-                    if alle_tops:  # Tops aus der Organisations-API zur Auswahl, freie Eingabe bleibt möglich
-                        top = ui.select(alle_tops, value=p.get('top') if p.get('top') in alle_tops else None, with_input=True,
-                                        new_value_mode='add-unique').props('outlined dense').classes('w-full')
-                    else:
-                        top = ui.input(value=p.get('top') or '').props('outlined dense').classes('w-full')
-            ui.label('Name und Top kommen von Deinem Konto.').classes('hint')
-            ui.label('Wo?').classes('feld-label')
-            ort = ui.select(ort_auswahl(), value='Wohnung', with_input=True).props('outlined dense').classes('w-full')
-            top_spalte.bind_visibility_from(ort, 'value', backward=lambda v: store.ist_top_ort(v or ''))
-            zust = ui.label('').classes('hint')
+        with ui.column().classes('melden w-full gap-0'):
+            ui.button('← Zurück zur Übersicht', on_click=lambda: ui.navigate.to('/')).props('no-caps unelevated dense').classes('knopf q-px-md q-mb-md no-print')
+            titel('Neue Meldung', 'Schaden oder Störung an die Hausmeisterei melden')
+            with ui.row().classes('tipp no-wrap items-start gap-3 q-mb-lg'):
+                ui.label('☝️').classes('tipp-zeichen')
+                ui.html('<b>Bitte pro Schaden oder Mangel eine eigene Meldung erstellen</b> – das erleichtert uns die Zuordnung '
+                        'und sorgt bestenfalls für eine schnellere Bearbeitung.', sanitize=False)
+            with ui.element('div').classes('melde-raster'):
+                with ui.column().classes('gap-4 min-w-0'):
+                    with abschnitt(1, 'Wo ist es?'):
+                        with ui.row().classes('w-full gap-3 no-wrap items-start'):
+                            ort = ui.select(ort_auswahl(), label='Ort', value='Wohnung', with_input=True).props('outlined dense').classes('col')
+                            with ui.element('div').classes('top-feld') as top_spalte:
+                                alle_tops = {t['name']: t['label'] or f'Top {t["name"]}' for t in store.tops()}
+                                if alle_tops:  # Tops aus der Organisations-API zur Auswahl, freie Eingabe bleibt möglich
+                                    top = ui.select(alle_tops, label='Top', value=p.get('top') if p.get('top') in alle_tops else None, with_input=True,
+                                                    new_value_mode='add-unique').props('outlined dense').classes('w-full')
+                                else:
+                                    top = ui.input(label='Top', value=p.get('top') or '').props('outlined dense').classes('w-full')
+                        top_spalte.bind_visibility_from(ort, 'value', backward=lambda v: store.ist_top_ort(v or ''))
+                        zust = ui.label('').classes('hint')
 
-            def zustaendig_zeigen():
-                gruppen = store.raum_gruppen(ort.value or '')
-                kontakte = store.raum_kontakte(ort.value or '')
-                zust.set_text(f'Zuständig: {", ".join(gruppen)}' + (f' · Ansprechperson {", ".join(k["name"] for _, k in kontakte)}' if kontakte else '')
-                              if gruppen else '')
-            ort.on_value_change(zustaendig_zeigen)
-            zustaendig_zeigen()
-            with ui.row().classes('items-baseline gap-1'):
-                ui.label('Was ist das Problem?').classes('feld-label')
-                ui.label('(kurzer Titel)').classes('hint')
-            titel_feld = ui.input(placeholder='z. B. Heizung im Schlafzimmer bleibt kalt').props('outlined dense maxlength=120').classes('w-full')
-            ui.label('Beschreibung').classes('feld-label')
-            text = ui.textarea(placeholder='Was genau, seit wann, was hast Du schon versucht?').props('outlined autogrow').classes('w-full')
-            with ui.row().classes('w-full justify-end'):
-                einsprechen_knopf(text)
-            ui.label('Wie dringend ist es?').classes('feld-label')
-            dring = dringlichkeit_wahl(2)
-            with ui.row().classes('items-baseline gap-1'):
-                ui.label('Wie möchtest Du von der Hausmeisterei kontaktiert werden?').classes('feld-label')
-                ui.label('(mehrere möglich)').classes('hint')
-            kontakt = kontakt_wahl(['matrix', 'email'] if p.get('matrix') else ['email'])
-            zusatz = zusatz_auswahl(p['id'], [])
-            ui.label('Fotos oder Dateien').classes('feld-label')
-            liste = ui.row().classes('gap-1')
+                        def zustaendig_zeigen():
+                            gruppen = store.raum_gruppen(ort.value or '')
+                            kontakte = store.raum_kontakte(ort.value or '')
+                            zust.set_text(f'Zuständig: {", ".join(gruppen)}' + (f' · Ansprechperson {", ".join(k["name"] for _, k in kontakte)}' if kontakte else '')
+                                          if gruppen else '')
+                        ort.on_value_change(zustaendig_zeigen)
+                        zustaendig_zeigen()
+                        with ui.row().classes('melder-zeile items-center gap-2 no-wrap'):
+                            ui.label(initialen(p['name'])).classes('avatar')
+                            ui.label(f'Du meldest als {p["name"]}. Name und Top kommen von Deinem Konto.').classes('hint')
+                    with abschnitt(2, 'Was ist das Problem?'):
+                        ui.label('Kurzer Titel').classes('feld-label')
+                        titel_feld = ui.input(placeholder='z. B. Heizung im Schlafzimmer bleibt kalt').props('outlined dense maxlength=120').classes('w-full')
+                        ui.label('Beschreibung').classes('feld-label')
+                        text = ui.textarea(placeholder='Was genau, seit wann, was hast Du schon versucht?').props('outlined autogrow').classes('w-full')
+                        with ui.row().classes('w-full justify-end'):
+                            einsprechen_knopf(text)
+                        ui.label('Fotos oder Dateien').classes('feld-label')
+                        liste = ui.row().classes('gap-1')
 
-            async def hochgeladen(e):
-                inhalt = await e.file.read()
-                dateien.append((inhalt, e.file.name, e.file.content_type or 'application/octet-stream'))
-                with liste:
-                    ui.chip(f'{e.file.name} ({kb(len(inhalt))})', icon='attach_file').props('dense outline')
-            ui.upload(label='📷 Foto aufnehmen oder Datei wählen', multiple=True, auto_upload=True, on_upload=hochgeladen,
-                      max_file_size=settings.max_upload_mb * 1024 * 1024).props('flat accept="image/*,application/pdf,video/*"').classes('drop-up')
+                        async def hochgeladen(e):
+                            inhalt = await e.file.read()
+                            dateien.append((inhalt, e.file.name, e.file.content_type or 'application/octet-stream'))
+                            with liste:
+                                ui.chip(f'{e.file.name} ({kb(len(inhalt))})', icon='attach_file').props('dense outline')
+                        ui.upload(label='📷 Foto aufnehmen oder Datei wählen', multiple=True, auto_upload=True, on_upload=hochgeladen,
+                                  max_file_size=settings.max_upload_mb * 1024 * 1024).props('flat accept="image/*,application/pdf,video/*"').classes('drop-up')
+                with ui.column().classes('gap-4 min-w-0'):
+                    with abschnitt(3, 'Wie dringend ist es?'):
+                        dring = dringlichkeit_wahl(2)
+                    with abschnitt(4, 'Wie möchtest Du kontaktiert werden?'):
+                        ui.label('Mehrere Wege möglich.').classes('hint')
+                        kontakt = kontakt_wahl(['matrix', 'email'] if p.get('matrix') else ['email'], ort)
+                        zusatz = zusatz_auswahl(p['id'], [])
 
             def absenden():
                 if not (titel_feld.value or '').strip():
@@ -254,7 +297,9 @@ def neue_meldung(request: Request):
                     return
                 ui.notify(f'Danke! Deine Meldung hat die Nummer {t["id"]}.', type='positive')
                 ui.navigate.to(f'/meldung/{t["id"]}')
-            ui.button('Meldung absenden', on_click=absenden).props('unelevated color=primary no-caps').classes('gross q-mt-md')
+            with ui.row().classes('absende-leiste w-full items-center justify-end q-mt-lg'):
+                ui.label('Die Hausmeisterei sieht Deine Meldung sofort.').classes('hint')
+                ui.button('Meldung absenden', icon='send', on_click=absenden).props('unelevated rounded color=primary no-caps size=lg').classes('absende-knopf')
 
 
 @ui.page('/bereich')

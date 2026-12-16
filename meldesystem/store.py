@@ -12,7 +12,7 @@ from typing import Iterable
 from . import texts
 from .config import settings
 from .db import dateien_ordner, datei_unterordner, get_db
-from .domain import (DRINGLICHKEIT, ERFOLG_TAGE, GW_ERINNERN_AB, STATUS, TAG, TICKET_RE, anzeigename, gewerk_vorschlag, hv_nummer, hv_nummer_treffer, jetzt,
+from .domain import (DRINGLICHKEIT, ERFOLG_TAGE, GW_ERINNERN_AB, NUR_MELDEN, STATUS, TAG, TICKET_RE, anzeigename, gewerk_vorschlag, hv_nummer, hv_nummer_treffer, jetzt,
                      reihe, ticket_nr, vorname)
 
 
@@ -320,8 +320,23 @@ def zahl_wieder_geoeffnet() -> int:
     return get_db().wert("SELECT COUNT(*) FROM tickets WHERE reopened_at IS NOT NULL AND status<>'erledigt'", (), 0)
 
 
+def nur_melden(t: dict) -> bool:
+    """„Gar nicht, nur melden“: keine Nachfragen und keine Nachricht über geänderte Dringlichkeit; beim Abschluss durch die
+    Hausmeisterei geht eine kurze Nachricht über Matrix an die meldende Person (ohne Matrix-Konto per Email)."""
+    return (t.get('contact') or '') == NUR_MELDEN
+
+
 def kontaktwege(t: dict) -> list[str]:
+    if nur_melden(t):
+        return ['matrix']
     return [k for k in (t.get('contact') or '').split(',') if k] or ['email']
+
+
+def kontakt_text(kontakt: list[str] | None, ort: str) -> str:
+    """Kontaktwege für tickets.contact. „Gar nicht, nur melden“ gilt nur außerhalb der Wohnung (nicht in Wohnung und Balkon)."""
+    if NUR_MELDEN in (kontakt or []) and not ist_top_ort(ort or ''):
+        return NUR_MELDEN
+    return ','.join(k for k in (kontakt or []) if k in ('matrix', 'email'))
 
 
 def melder(t: dict) -> dict:
@@ -502,12 +517,12 @@ def meldung_anlegen(p: dict, titel: str, beschreibung: str = '', ort: str = 'Son
         seq = _naechste_nummer(jahr)
         tid = ticket_nr(at, seq)
         dringlichkeit = dringlichkeit if dringlichkeit in DRINGLICHKEIT else 2
-        wege = [k for k in (kontakt or ['matrix']) if k in ('matrix', 'email')] or ['email']
+        wege = kontakt_text(kontakt or ['matrix'], ort) or 'email'
         titel = (titel or 'Ohne Titel').strip()[:200]
         db.x('INSERT INTO tickets(id,year,seq,reporter_id,reporter_name,top,title,description,room,urgency,contact,status,trade,source,created,updated,next_check) '
              'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-             (tid, jahr, seq, p['id'], name.strip(), top, titel, (beschreibung or '').strip(), (ort or 'Sonstiges').strip(), dringlichkeit, ','.join(wege),
-              'neu', gewerk_vorschlag(f'{titel} {beschreibung}'), quelle, at, at, at + 14 * TAG))
+             (tid, jahr, seq, p['id'], name.strip(), top, titel, (beschreibung or '').strip(), (ort or 'Sonstiges').strip(), dringlichkeit, wege,
+              'neu', gewerk_vorschlag(f'{titel} {beschreibung}'), quelle, at, at, None if wege == NUR_MELDEN else at + 14 * TAG))
         # Mitwohnende im selben Top (nur bei Meldungen in der Wohnung) bekommen die Meldung mit
         n = 0
         for inhalt, dname, mime in dateien or []:
@@ -963,7 +978,7 @@ def stand_setzen(t: dict, neu: str, von: dict) -> bool:
             felder['next_check'] = None
         else:
             felder.update(closed_at=None, closed_by=None, closed_note='', closed_seen=1)
-            if not t['next_check']:
+            if not t['next_check'] and not nur_melden(t):
                 felder['next_check'] = jetzt() + t['check_days'] * TAG
         if neu == 'gemeldet' and not t['last_hv_action']:
             felder['last_hv_action'] = jetzt()
@@ -971,8 +986,20 @@ def stand_setzen(t: dict, neu: str, von: dict) -> bool:
         haupt = eintrag(t['id'], hm_name(von), 'hm', f'Stand geändert: {STATUS[t["status"]]} → {STATUS[neu]}.')
         if neu == 'erledigt':
             hv_abschluss_melden(t, haupt)
+            abschluss_an_melder(t, von, haupt)
         bump()
     return True
+
+
+def abschluss_an_melder(t: dict, von: dict, zu: int | None = None) -> None:
+    """Nur bei „Gar nicht, nur melden“: kurze Nachricht über den Abschluss an die meldende Person, fest über Matrix
+    (ohne Matrix-Konto per Email). Bei den anderen Kontaktwegen schickt die App beim Abschluss nichts von selbst."""
+    ziel = person(t['reporter_id'])
+    if not nur_melden(t) or not ziel or ziel['id'] == von.get('id'):
+        return
+    m = melder(t)
+    nachricht_an_person(t, {**ziel, 'name': m['name']}, f'Erledigt: {t["id"]}: {t["title"]}', texts.abschluss_nur_melden(t, m['vorname']), von,
+                        f'{m["vorname"]} über den Abschluss informiert (per {"Matrix" if ziel.get("matrix") else "Email"}).', zu=zu)
 
 
 def dringlichkeit_setzen(t: dict, neu: int, von: dict) -> None:
@@ -1029,9 +1056,13 @@ def mieter_bearbeiten(t: dict, p: dict, titel: str, beschreibung: str, ort: str,
     neue_prio = t['urgency'] if t['prio_locked'] or not dringlichkeit else dringlichkeit
     vorher = [f'{n} vorher: {a}' for n, a, b in [('Titel', t['title'], titel), ('Beschreibung', t['description'], beschreibung), ('Ort', t['room'], ort)] if str(a).strip() != str(b).strip()]
     with get_db().tx():
+        neu_kontakt = kontakt_text(kontakt, ort) or ('email' if nur_melden(t) else t['contact'])
         get_db().x('UPDATE tickets SET title=?, description=?, room=?, urgency=?, contact=? WHERE id=?',
-                   (titel.strip(), beschreibung.strip(), ort.strip(), neue_prio,
-                    ','.join(k for k in kontakt if k in ('matrix', 'email')) or t['contact'], t['id']))
+                   (titel.strip(), beschreibung.strip(), ort.strip(), neue_prio, neu_kontakt, t['id']))
+        if neu_kontakt == NUR_MELDEN:
+            get_db().x('UPDATE tickets SET next_check=NULL WHERE id=?', (t['id'],))
+        elif nur_melden(t) and not t['next_check']:
+            get_db().x('UPDATE tickets SET next_check=? WHERE id=?', (jetzt() + t['check_days'] * TAG, t['id']))
         haupt = eintrag(t['id'], p['name'], 'mieter', 'Meldung bearbeitet.' + ('\n' + '\n'.join(vorher) if vorher else ''))
         if zusatz is not None:
             neu = _zusatz_speichern(t['id'], t['reporter_id'], zusatz)
@@ -1059,7 +1090,7 @@ def abschliessen_durch_melder(t: dict, p: dict, notiz: str = '') -> None:
 def wieder_oeffnen(t: dict, p: dict, notiz: str) -> None:
     with get_db().tx():
         get_db().x("UPDATE tickets SET status=?, next_check=?, closed_by=NULL, closed_at=NULL, closed_note='', closed_seen=1, seen_hm=0, reopened_at=? "
-                   'WHERE id=?', ('gemeldet' if t['last_hv_action'] else 'neu', jetzt() + t['check_days'] * TAG, jetzt(), t['id']))
+                   'WHERE id=?', ('gemeldet' if t['last_hv_action'] else 'neu', None if nur_melden(t) else jetzt() + t['check_days'] * TAG, jetzt(), t['id']))
         eintrag(t['id'], p['name'], 'mieter', 'Meldung wieder geöffnet.' + (f'\n{notiz.strip()}' if notiz.strip() else ''))
         bump()
 
@@ -1081,7 +1112,7 @@ def notiz_an_hm(t: dict, p: dict, text: str) -> None:
 
 
 def faellige_nachfragen(p: dict) -> list[dict]:
-    return [t for t in meldungen_von(p) if t['status'] != 'erledigt' and t['next_check'] and t['next_check'] <= jetzt()
+    return [t for t in meldungen_von(p) if t['status'] != 'erledigt' and t['next_check'] and t['next_check'] <= jetzt() and not nur_melden(t)
             and (gehoert_zu(t, p['id']) or wohnt_mit(t, p))]
 
 
