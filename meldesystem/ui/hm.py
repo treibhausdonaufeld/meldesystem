@@ -7,16 +7,28 @@ from nicegui import ui
 from .. import org, store
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, GW_ENDE, STATUS, datum, erfolg_spruch, jetzt, tage_text, zeit
-from .layout import abschluss_bestaetigen, drucken, feuerwerk, konfetti, leer, live, seite, titel
+from .layout import abschluss_bestaetigen, drucken, feuerwerk, initialen, konfetti, leer, live, seite, titel
 from .meldung import dokument_dialog, hv_dialog
 from .mieter import ort_text, tickets
 
 SORTIERUNG = {'dringend': 'Dringendes zuerst', 'neu': 'Neueste zuerst', 'alt': 'Älteste zuerst', 'hv': 'Wartet am längsten auf die HV',
               'top': 'Nach Top', 'aktiv': 'Zuletzt geändert'}
-GRUPPIERUNG = {'': 'Keine', 'area': 'Bereich', 'trade': 'Gewerk', 'urgency': 'Dringlichkeit', 'status': 'Stand', 'top': 'Top',
+GRUPPIERUNG = {'': 'Keine', 'area': 'Bereich', 'trade': 'Gewerk', 'gu': 'GU', 'urgency': 'Dringlichkeit', 'status': 'Stand', 'top': 'Top',
                'ansprech': 'Ansprechperson', 'group': 'Zuständige Gruppe'}
 KACHELN = {'offen': ('🗂️', 'Offen'), 'neu': ('🆕', STATUS['neu']), 'gemeldet': ('🛠️', STATUS['gemeldet']), 'erledigt': ('✅', STATUS['erledigt'])}
 GW_GRUPPE = '🛡️ Gewährleistung GU'
+OHNE_GW = 'Ohne Gewährleistung GU'
+# Suchwörter, die alle Gewährleistungs-Mängel finden (nicht als Teilwort, sonst fände „gu“ auch „gut“ oder „Gummi“)
+GU_SUCHE = {'gu', 'generalunternehmer', 'generalunternehmen', 'gewährleistung', 'gewaehrleistung', 'gewährleistung gu', 'gewaehrleistung gu'}
+
+
+def suche(alle: list[dict], q: str) -> list[dict]:
+    """Suche über alle Meldungen: Nummer, Titel, Beschreibung, Ort, HV-Nummer, Gewerk, Name, Top; „GU“ u. ä. findet die Gewährleistung GU."""
+    q = q.lower().strip()
+    if q in GU_SUCHE:
+        return [t for t in alle if t.get('warranty')]
+    return [t for t in alle if q in ' '.join([t['id'], t['title'], t['description'], t['room'], t['hv_nr'], t['trade'], store.melder(t)['name'],
+                                               t['top'], f'top {t["top"]}', 'gewährleistung generalunternehmer' if t.get('warranty') else '']).lower()]
 
 
 def _gw_csv() -> None:
@@ -44,6 +56,8 @@ def _gruppe(t: dict, art: str) -> str:
         return 'Abgeschlossen' if t['status'] == 'erledigt' else GW_GRUPPE if t.get('warranty') else f'{t["urgency"]}. {DRINGLICHKEIT[t["urgency"]]["lang"]}'
     if art == 'status':
         return STATUS[t['status']]
+    if art == 'gu':
+        return GW_GRUPPE if t.get('warranty') else OHNE_GW
     if art == 'trade':
         return t['trade']
     if art == 'area':
@@ -91,9 +105,14 @@ def alle_meldungen(request: Request):
             return
         f = {'suche': '', 'kachel': 'offen', 'sort': 'dringend', 'gruppe': ''}
         auswahl = {'ids': set(), 'neu': lambda: (leiste.refresh(), liste.refresh())}
-        titel('Alle Meldungen', 'Überblick der Hausmeisterei')
+        @ui.refreshable
+        def kopf():
+            alle = store.meldungen()
+            offen = sum(t['status'] != 'erledigt' for t in alle)
+            titel('Alle Meldungen', f'Überblick der Hausmeisterei: {len(alle)} Meldungen, davon {offen} offen und {len(alle) - offen} abgeschlossen')
+        kopf()
         with ui.row().classes('w-full gap-4 items-start q-mb-md'):
-            ui.input(placeholder='🔍 Suchen nach Top, Name, Ort, Nummer oder Schaden …', on_change=lambda e: (f.update(suche=e.value or ''), liste.refresh())
+            ui.input(placeholder='🔍 Suchen nach Top, Name, Ort, Nummer, Schaden oder „GU“ …', on_change=lambda e: (f.update(suche=e.value or ''), liste.refresh())
                      ).props('outlined clearable debounce=250').classes('suche col-12 col-md')
             with ui.column().classes('col-12 col-md gap-2'):
                 banner(p)
@@ -171,8 +190,7 @@ def alle_meldungen(request: Request):
                         ui.label(str(zahl[k])).classes('kachel-zahl')
                         ui.label(text).classes('kachel-text')
             if q:  # Suche geht über alle Meldungen, egal welche Kachel
-                ts = [t for t in alle if q in ' '.join([t['id'], t['title'], t['description'], t['room'], t['hv_nr'], t['trade'], store.melder(t)['name'],
-                                                         t['top'], f'top {t["top"]}']).lower()]
+                ts = suche(alle, q)
                 art, kopf = 'suche', f'🔍 Suche „{f["suche"].strip()}“'
             else:
                 ts = [t for t in alle if (t['status'] != 'erledigt' if f['kachel'] == 'offen' else t['status'] == f['kachel'])]
@@ -197,6 +215,8 @@ def alle_meldungen(request: Request):
                     gruppen.setdefault(_gruppe(t, f['gruppe']), []).append(t)
                 if f['gruppe'] == 'urgency':
                     gruppen = dict(sorted(gruppen.items(), key=lambda kv: (kv[0] == 'Abgeschlossen', kv[0] == GW_GRUPPE, kv[0])))
+                elif f['gruppe'] == 'gu':
+                    gruppen = dict(sorted(gruppen.items(), key=lambda kv: kv[0] != GW_GRUPPE))
                 elif f['gruppe']:
                     gruppen = dict(sorted(gruppen.items(), key=lambda kv: (-len(kv[1]), kv[0])))
                 for name, liste_ in gruppen.items():
@@ -214,7 +234,7 @@ def alle_meldungen(request: Request):
 
         liste()
         leiste()
-        live(lambda: (liste.refresh(), banner.refresh()))
+        live(lambda: (kopf.refresh(), liste.refresh(), banner.refresh()))
 
 
 def sammel_dialog(ts: list[dict], p: dict) -> None:
@@ -419,64 +439,207 @@ def erinnerungen(request: Request):
         live(inhalt.refresh)
 
 
+ROLLE = {'coordination': 'Koordination', 'delegate': 'Delegiert'}
+RAUM_QUELLE = {'manual': 'von Hand', 'org': 'aus der API', 'config': 'ROOM_GROUPS', 'auto': 'automatisch', '': ''}
+
+
+def _hauptperson(ks: dict) -> dict | None:
+    """Ansprechperson einer Gruppe, ohne Rücksicht auf die Vertretung: von Hand gesetzt, sonst Koordination, sonst Delegierte."""
+    if ks['person_id']:
+        return store.person(ks['person_id'])
+    for rolle in ('coordination', 'delegate'):
+        x = next((x for x in ks['rollen'] if x['role'] == rolle), None)
+        if x:
+            return store.person(x['person_id'])
+    return None
+
+
+def _person(name: str, zusatz: str = '', klasse: str = '') -> None:
+    with ui.row().classes('person-zeile items-center no-wrap gap-2'):
+        ui.label(initialen(name)).classes('avatar')
+        with ui.column().classes('gap-0'):
+            ui.label(name)
+            if zusatz:
+                ui.label(zusatz).classes(f'text-xs {klasse or "text-muted"}')
+
+
+def _info_dialog(host: ui.element, neu) -> None:
+    stand = store.kv_get('org_stand') or {}
+    quelle = 'aus der Organisations-API' if settings.org_api_url else 'ohne Organisations-API (ORG_API_URL fehlt)'
+    host.clear()
+    with host, ui.dialog() as d, ui.card().classes('raum-dialog'):
+        ui.label('Wie die Zuständigkeit entsteht').classes('dlg-titel')
+        ui.label(f'Gruppen und Mitglieder {quelle}' + (f', zuletzt abgeglichen {zeit(stand["zeit"])}: {stand["mitglieder"]} Mitglieder, '
+                                                       f'{stand["gruppen"]} Gruppen.' if stand.get('zeit') else '.'))
+        if stand.get('raum_api'):
+            ui.label(f'Räume aus der API: {stand.get("gemeinschaftsraeume", 0)} Gemeinschaftsräume, {stand.get("tops", 0)} Tops mit ihren Bewohner*innen.')
+        ui.label('Zuständig ist, in dieser Reihenfolge').classes('dlg-label')
+        with ui.element('ol').classes('dlg-liste'):
+            for x in ('von Hand gesetzt (✏️ Bearbeiten),', 'die Gruppen, die den Raum auf ihrer Seite nennen (API),', 'ROOM_GROUPS,',
+                      'automatisch, wenn der Gruppenname den Raum enthält.'):
+                with ui.element('li'):
+                    ui.label(x)
+        ui.label('Bei mehreren Gruppen ist die erste maßgeblich für Ansprechperson und HV-Emails; informiert werden alle.')
+        ui.label('Ansprechperson einer Gruppe ist ihre Koordination, sonst Delegierte, außer sie wird von Hand gesetzt. '
+                 'Ist die Vertretung aktiv, bekommt sie die Nachrichten statt der Ansprechperson.').classes('q-mt-sm')
+        with ui.row().classes('w-full justify-end q-mt-md gap-2'):
+            if settings.org_api_url:
+                ui.button('Jetzt abgleichen', icon='sync', on_click=lambda: (d.close(), _abgleichen(), neu())).props('outline no-caps')
+            ui.button('Schließen', on_click=d.close).props('unelevated color=primary no-caps')
+    d.open()
+
+
+def _abgleichen() -> None:
+    try:
+        r = org.synchronisieren()
+        ui.notify(f'Abgeglichen: {r}', type='positive')
+    except Exception as fehler:  # noqa: BLE001
+        ui.notify(f'Abgleich fehlgeschlagen: {fehler}', type='negative')
+
+
+def _team_dialog(r: dict, host: ui.element) -> None:
+    host.clear()
+    with host, ui.dialog() as d, ui.card().classes('raum-dialog'):
+        ui.label(f'{r["icon"]} {r["label"] or r["name"]}: Team').classes('dlg-titel')
+        gs = store.raum_gruppen(r['name'])
+        if not gs:
+            ui.label('Für diesen Raum ist keine Gruppe zuständig.').classes('text-muted')
+        for g in gs:
+            ks = store.kontakt_stand(g)
+            ui.label(f'👥 {g} ({len(ks["rollen"])})').classes('dlg-gruppe')
+            if not ks['rollen']:
+                ui.label('Keine Mitglieder eingetragen.').classes('text-muted')
+            with ui.element('div').classes('team-liste'):
+                for x in ks['rollen']:
+                    p = store.person(x['person_id']) or {}
+                    _person(x['name'], ' · '.join(v for v in [ROLLE.get(x['role'], ''), f'Top {p["top"]}' if p.get('top') else ''] if v))
+        with ui.row().classes('w-full justify-end q-mt-md'):
+            ui.button('Schließen', on_click=d.close).props('unelevated color=primary no-caps')
+    d.open()
+
+
+def _bearbeiten_dialog(r: dict, host: ui.element, neu) -> None:
+    """Gruppe des Raums, Ansprechperson und Vertretung der Gruppe; zeigt alle Räume, für die das mitgilt."""
+    gruppen = {g['name']: g['name'] for g in store.gruppen()}
+    leute = {x['id']: x['name'] for x in store.mitglieder()}
+    w: dict = {'gruppe': r['group_name'] or ''}
+    felder: dict = {}
+    host.clear()  # Fenster liegen außerhalb der Liste: ein Neuaufbau der Liste schließt sie nicht
+    with host, ui.dialog() as d, ui.card().classes('raum-dialog'):
+        ui.label(f'{r["icon"]} {r["label"] or r["name"]}').classes('dlg-titel')
+        ui.label(r['area'] or 'Sonstige Orte').classes('text-muted')
+        ui.label('Zuständige Gruppe').classes('dlg-label')
+        ui.select({'': '– keine (automatisch zuordnen) –', **gruppen}, value=w['gruppe'], with_input=True,
+                  on_change=lambda e: (w.update(gruppe=e.value or ''), kontakt.refresh())).props('outlined dense options-dense').classes('w-full')
+
+        @ui.refreshable
+        def kontakt():
+            felder.clear()
+            g = w['gruppe']
+            if not g:
+                ui.label('Ohne Gruppe gibt es keine Ansprechperson. Beim nächsten Abgleich ordnet die API den Raum wieder zu.').classes('text-muted q-mt-md')
+                return
+            ks = store.kontakt_stand(g)
+            # Mitglieder der Gruppe zuerst, dann alle anderen aus dem Haus
+            mitglieder = {x['person_id']: f'{x["name"]} ({ROLLE.get(x["role"], "Mitglied")})' for x in ks['rollen']}
+            auswahl = {**mitglieder, **{k: v for k, v in leute.items() if k not in mitglieder}}
+            aus_rollen = _hauptperson({**ks, 'person_id': None})
+            ui.label('Ansprechperson').classes('dlg-label')
+            felder['haupt'] = ui.select({'': f'– aus den Rollen{": " + aus_rollen["name"] if aus_rollen else ""} –', **auswahl}, value=ks['person_id'] or '',
+                                        with_input=True).props('outlined dense options-dense').classes('w-full')
+            ui.label('Vertretung').classes('dlg-label')
+            felder['vertretung'] = ui.select({'': '– keine –', **auswahl}, value=ks['deputy_id'] or '', with_input=True
+                                             ).props('outlined dense options-dense').classes('w-full')
+            felder['aktiv'] = ui.switch('Vertretung aktiv: Sie bekommt die Nachrichten statt der Ansprechperson', value=ks['deputy_active']).classes('q-mt-sm')
+            andere = [x for x in store.raeume() if x['name'] != r['name'] and g in store.raum_gruppen(x['name'])]
+            ui.label(f'Räume der Gruppe {g}').classes('dlg-label')
+            with ui.row().classes('gap-2'):
+                ui.label(f'{r["icon"]} {r["label"] or r["name"]}').classes('raum-chip dieser')
+                for x in andere:
+                    ui.label(f'{x["icon"]} {x["label"] or x["name"]}').classes('raum-chip')
+            ui.label('Ansprechperson und Vertretung gelten für die ganze Gruppe, also für alle diese Räume.').classes('text-xs text-muted q-mt-xs')
+        kontakt()
+
+        def speichern():
+            g = w['gruppe']
+            if felder and felder['haupt'].value and felder['haupt'].value == felder['vertretung'].value:
+                ui.notify('Ansprechperson und Vertretung sind dieselbe Person.', type='warning')
+                return
+            if g != (r['group_name'] or ''):
+                store.raum_gruppe_setzen(r['name'], g or None)
+            if g and felder:
+                store.kontakt_setzen(g, felder['haupt'].value or None, felder['vertretung'].value or None, felder['aktiv'].value)
+            d.close()
+            ui.notify('Gespeichert.', type='positive')
+            neu()
+        with ui.row().classes('w-full justify-end q-mt-lg gap-2'):
+            ui.button('Abbrechen', on_click=d.close).props('flat no-caps')
+            ui.button('Speichern', on_click=speichern).props('unelevated color=primary no-caps')
+    d.open()
+
+
+def _raum_zeile(r: dict, host: ui.element, neu) -> None:
+    with ui.element('div').classes('raum-zeile'):
+        ui.label(f'{r["icon"]} {r["label"] or r["name"]}').classes('z-name')
+        if r['kind'] == 'top':
+            ui.label('Wohnung: Ansprechperson ist, wer meldet').classes('text-muted z-breit')
+            return
+        gs = store.raum_gruppen(r['name'])
+        ks = store.kontakt_stand(gs[0]) if gs else None
+        with ui.element('div'):
+            ui.label('Zuständige Gruppe').classes('z-k')
+            ui.label(gs[0] if gs else '– keine –').classes('' if gs else 'text-muted')
+            info = ' · '.join(v for v in [RAUM_QUELLE.get(r['group_source'] or '', ''), f'auch {", ".join(gs[1:])}' if gs[1:] else ''] if v)
+            if info:
+                ui.label(info).classes('text-xs text-muted')
+        haupt = _hauptperson(ks) if ks else None
+        vertretung = store.person(ks['deputy_id']) if ks and ks['deputy_id'] else None
+        vertritt = bool(vertretung and ks['deputy_active'])
+        with ui.element('div'):
+            ui.label('Ansprechperson').classes('z-k')
+            if haupt:
+                _person(haupt['name'], 'wird gerade vertreten' if vertritt else ('von Hand' if ks['person_id'] else 'aus den Rollen'))
+            else:
+                ui.label('–').classes('text-muted')
+        with ui.element('div'):
+            ui.label('Vertretung').classes('z-k')
+            if vertretung:
+                _person(vertretung['name'], 'vertritt gerade' if vertritt else '', 'text-weight-bold vertritt' if vertritt else '')
+            else:
+                ui.label('–').classes('text-muted')
+        team = {x['person_id'] for g in gs for x in store.kontakt_stand(g)['rollen']}
+        b = ui.button(f'Team ({len(team)})', icon='groups', on_click=lambda: _team_dialog(r, host)).props('flat no-caps dense').classes('z-team')
+        if not gs:
+            b.disable()
+        ui.button(icon='edit', on_click=lambda: _bearbeiten_dialog(r, host, neu)).props('flat round dense').classes('z-bearbeiten').tooltip('Bearbeiten')
+
+
 @ui.page('/hm/raeume')
 def raeume(request: Request):
     with seite(request, 'Räume & Zuständigkeit', nur_hm=True) as p:
         if not p:
             return
-        titel('Räume und Zuständigkeit')
-        stand = store.kv_get('org_stand') or {}
-        quelle = 'aus der Organisations-API' if settings.org_api_url else 'ohne Organisations-API (ORG_API_URL fehlt)'
-        ui.label(f'Gruppen und Mitglieder {quelle}' + (f', zuletzt abgeglichen {zeit(stand["zeit"])}: {stand["mitglieder"]} Mitglieder, {stand["gruppen"]} Gruppen.' if stand.get('zeit') else '.')
-                 ).classes('text-muted text-sm')
-        if stand.get('raum_api'):
-            ui.label(f'Räume aus der API: {stand.get("gemeinschaftsraeume", 0)} Gemeinschaftsräume, {stand.get("tops", 0)} Tops mit ihren Bewohner*innen.'
-                     ).classes('text-muted text-sm')
-        ui.label('Zuständig ist: von Hand gesetzt > die Gruppen, die den Raum auf ihrer Seite nennen (API) > ROOM_GROUPS > automatisch, wenn der '
-                 'Gruppenname den Raum enthält. Bei mehreren Gruppen ist die erste maßgeblich für Ansprechperson und HV-Emails; informiert werden alle. '
-                 'Ansprechperson einer Gruppe ist ihre Koordination, sonst Delegierte, außer sie wird hier von Hand gesetzt.').classes('text-muted text-xs')
-        if settings.org_api_url:
-            ui.button('Jetzt abgleichen', icon='sync', on_click=lambda: _abgleichen()).props('outline no-caps dense')
-        gruppen = {g['name']: g['name'] for g in store.gruppen()}
-        leute = {x['id']: x['name'] for x in store.mitglieder()}
-        QUELLE = {'manual': 'von Hand', 'org': 'API', 'config': 'ROOM_GROUPS', 'auto': 'automatisch', '': ''}
+        with ui.row().classes('items-center no-wrap gap-2'):
+            titel('Räume und Zuständigkeit')
+            ui.button(icon='info_outline', on_click=lambda: _info_dialog(host, inhalt.refresh)).props('flat round color=primary').classes('info-knopf').tooltip('Wie die Zuständigkeit entsteht')
+        host = ui.element('div')
+        ui.label('Wer für welchen Gemeinschaftsraum zuständig ist. Ansprechperson oder aktive Vertretung bekommen die Meldungen zu ihren Räumen.').classes('sub')
 
         @ui.refreshable
         def inhalt():
             bereiche: dict[str, list] = {}
             for r in store.raeume():
                 bereiche.setdefault(r['area'] or 'Sonstige Orte', []).append(r)
+            if not bereiche:
+                leer('Noch keine Räume: Sie kommen aus der Organisations-API oder werden unten von Hand angelegt.')
             for bereich, rs in bereiche.items():
-                with ui.column().classes('karte gap-1 q-mb-md'):
-                    ui.label(bereich).classes('text-weight-bold')
+                with ui.element('section').classes('raum-bereich'):
+                    with ui.element('div').classes('raum-kopf'):
+                        ui.label(bereich).classes('raum-bereich-name')
+                        for k in ('Zuständige Gruppe', 'Ansprechperson', 'Vertretung', 'Team', ''):
+                            ui.label(k)
                     for r in rs:
-                        with ui.row().classes('w-full items-center no-wrap gap-2'):
-                            ui.label(f'{r["icon"]} {r["label"] or r["name"]}').classes('col-4')
-                            if r['kind'] == 'top':
-                                ui.label('Wohnung: Ansprechperson ist, wer meldet').classes('text-xs text-muted col')
-                                continue
-                            ui.select({'': '– keine –', **gruppen}, value=r['group_name'] or '', with_input=True,
-                                      on_change=lambda e, n=r['name']: store.raum_gruppe_setzen(n, e.value or None)).props('outlined dense options-dense').classes('col')
-                            weitere = store.raum_gruppen(r['name'])[1:]
-                            ui.label(QUELLE.get(r['group_source'] or '', '') + (f' · auch {", ".join(weitere)}' if weitere else '')
-                                     ).classes('text-xs text-muted').style('width: 140px')
-                            ui.label(', '.join(k['name'] for _, k in store.raum_kontakte(r['name'])) or '–').classes('text-sm col-3 ellipsis')
-            ui.label('Ansprechpersonen der Gruppen').classes('text-h6 q-mt-lg')
-            belegt = sorted({g for r in store.raeume() for g in store.raum_gruppen(r['name'])})
-            if not belegt:
-                leer('Noch keinem Raum ist eine Gruppe zugeordnet.')
-            for g in belegt:
-                ks = store.kontakt_stand(g)
-                rollen = ', '.join(f'{x["name"]} ({ {"coordination": "Koordination", "delegate": "Delegiert"}.get(x["role"], "Mitglied")})' for x in ks['rollen'])
-                with ui.column().classes('karte gap-1 q-mb-md'):
-                    ui.label(g).classes('text-weight-bold')
-                    ui.label(rollen or 'keine Mitglieder').classes('text-xs text-muted')
-                    with ui.row().classes('w-full items-center gap-2'):
-                        haupt = ui.select({'': '– aus den Rollen –', **leute}, value=ks['person_id'] or '', label='Ansprechperson', with_input=True).props('outlined dense').classes('col')
-                        vertretung = ui.select({'': '– keine –', **leute}, value=ks['deputy_id'] or '', label='Vertretung', with_input=True).props('outlined dense').classes('col')
-                        aktiv = ui.switch('Vertretung aktiv', value=ks['deputy_active'])
-                        ui.button('Speichern', on_click=lambda g=g, h=haupt, v=vertretung, a=aktiv: (store.kontakt_setzen(g, h.value or None, v.value or None, a.value),
-                                                                                                     ui.notify('Gespeichert.'))).props('flat no-caps dense')
+                        _raum_zeile(r, host, inhalt.refresh)
             ts = store.tops()
             if ts:
                 with ui.expansion(f'Tops und Bewohner*innen ({len(ts)})', icon='home').classes('w-full q-mt-md'):
@@ -486,21 +649,13 @@ def raeume(request: Request):
                             ui.label(t['label'] or f'Top {t["name"]}').classes('text-weight-medium')
                             ui.label(org.stockwerk(t['floor'])).classes('text-muted')
                             ui.label(', '.join(t['bewohner']) or '–')
-            with ui.expansion('Raum hinzufügen').classes('w-full q-mt-md'):
+            with ui.expansion('Raum hinzufügen', icon='add').classes('w-full q-mt-md'):
                 with ui.row().classes('items-center gap-2'):
                     name = ui.input('Name').props('outlined dense')
                     icon = ui.input('Symbol', value='📍').props('outlined dense').style('width: 80px')
                     bereich = ui.input('Bereich', value='Sonstige Orte').props('outlined dense')
                     ui.button('Anlegen', on_click=lambda: (store.raum_anlegen(name.value, icon.value, bereich.value), inhalt.refresh()) if (name.value or '').strip() else None
                               ).props('unelevated color=primary no-caps')
-
-        def _abgleichen():
-            try:
-                r = org.synchronisieren()
-                ui.notify(f'Abgeglichen: {r}', type='positive')
-            except Exception as fehler:  # noqa: BLE001
-                ui.notify(f'Abgleich fehlgeschlagen: {fehler}', type='negative')
-            inhalt.refresh()
         inhalt()
 
 

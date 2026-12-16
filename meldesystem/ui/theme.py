@@ -311,6 +311,63 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
   width: 100%; }}
 .meta .m-k {{ display: block; font-size: 13.5px; color: var(--muted); margin-bottom: 2px; }}
 .kopier {{ border-bottom: 1px dashed var(--line-strong); cursor: copy; }}
+/* Lange Email-Adressen und Matrix-IDs brechen um, statt in die Nachbarspalte zu laufen (Wunsch Christian 16.12.2026) */
+.meta > div {{ min-width: 0; }}
+.meta .kopier, .meta .q-label {{ overflow-wrap: anywhere; }}
+.meta .row {{ flex-wrap: wrap; min-width: 0; }}
+/* Meldungsseite: dieselben Schriftgrößen wie auf der Meldeseite der Melder (Wunsch Christian 16.12.2026) */
+.meldungsseite .hint, .meldungsseite .karte .text-sm {{ font-size: 16px; line-height: 1.45; }}
+.meldungsseite .karte-titel {{ font-size: 20px; }}
+.meldungsseite .knopf, .meldungsseite .q-btn.knopf {{ font-size: 15.5px; }}
+.meldungsseite .meta {{ font-size: 17px; }}
+.meldungsseite .meta .m-k {{ font-size: 15px; }}
+.meldungsseite .beschreibung .b-kopf {{ font-size: 16px; }}
+.meldungsseite .wahlknopf {{ font-size: 16px; }}
+.meldungsseite .stand-karte .text-weight-bold {{ font-size: 17px; }}
+.meldungsseite .q-field__native, .meldungsseite .q-field__input, .meldungsseite .q-field__label, .meldungsseite .q-field__native span {{ font-size: 17px; }}
+.meldungsseite .q-expansion-item {{ font-size: 16px; }}
+/* Räume & Zuständigkeit: luftiger, jeder Raum im eigenen Rahmen, Spaltenköpfe in der Bereichszeile (Wunsch Christian 16.12.2026) */
+.info-knopf {{ margin-bottom: 4px; }}
+.raum-bereich {{ margin: 0 0 30px; container-type: inline-size; }}
+.count.mit-einheit {{ padding: 1px 7px; font-size: 12.5px; }}
+.raum-kopf, .raum-zeile {{ display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1.1fr) minmax(150px, 1fr) minmax(150px, 1fr) 100px 40px;
+  gap: 16px; align-items: center; }}
+.raum-kopf {{ padding: 0 20px 10px; color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }}
+.raum-kopf .raum-bereich-name {{ color: var(--ink); font-size: 21px; font-weight: 800; text-transform: none; letter-spacing: 0; }}
+.raum-zeile {{ background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 20px; margin-bottom: 10px; font-size: 16px;
+  box-shadow: var(--shadow); }}
+.raum-zeile:hover {{ border-color: var(--line-strong); }}
+.raum-zeile .z-name {{ font-weight: 700; font-size: 16.5px; }}
+.raum-zeile .z-breit {{ grid-column: 2 / -1; }}
+.raum-zeile .z-k {{ display: none; }}
+.raum-zeile .z-team {{ justify-self: start; }}
+.raum-zeile .z-bearbeiten {{ color: var(--muted); opacity: .65; justify-self: end; }}
+.raum-zeile .z-bearbeiten:hover {{ opacity: 1; color: var(--primary); }}
+.person-zeile {{ min-width: 0; }}
+.person-zeile .avatar {{ width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--surface-2); color: var(--primary); font-weight: 800; font-size: 12.5px; }}
+.person-zeile .vertritt {{ color: var(--primary); }}
+.raum-dialog {{ width: min(580px, 94vw); max-width: 94vw; padding: 26px 28px; gap: 4px; font-size: 16px; }}
+.raum-dialog .dlg-titel {{ font-size: 22px; font-weight: 800; margin-bottom: 4px; }}
+.raum-dialog .dlg-label {{ font-size: 15px; font-weight: 700; margin: 16px 0 6px; }}
+.raum-dialog .dlg-gruppe {{ font-size: 17px; font-weight: 700; margin: 16px 0 4px; }}
+.raum-dialog .dlg-liste {{ margin: 0 0 8px; padding-left: 24px; list-style: decimal; }}
+.raum-dialog .dlg-liste li {{ display: list-item; }}
+.raum-dialog .raum-chip {{ padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); font-size: 14.5px; }}
+.raum-dialog .raum-chip.dieser {{ border-color: var(--primary); color: var(--primary); font-weight: 700; }}
+.team-liste {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 16px; margin-top: 8px; }}
+/* schmaler Inhalt (Seitenleiste offen, Tablet, Handy): Spaltenköpfe wandern in die Zellen */
+@container (max-width: 860px) {{
+  .raum-kopf > :not(.raum-bereich-name) {{ display: none; }}
+  .raum-zeile {{ grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; position: relative; align-items: start; }}
+  .raum-zeile .z-name {{ grid-column: 1 / -1; padding-right: 40px; }}
+  .raum-zeile .z-breit, .raum-zeile .z-team {{ grid-column: 1 / -1; }}
+  .raum-zeile .z-bearbeiten {{ position: absolute; top: 8px; right: 10px; }}
+  .raum-zeile .z-k {{ display: block; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }}
+}}
+@container (max-width: 520px) {{
+  .raum-zeile {{ grid-template-columns: minmax(0, 1fr); }}
+}}
 .drop {{ display: flex; align-items: center; justify-content: center; gap: 6px; border: 2px dashed var(--line-strong); border-radius: 12px; padding: 14px; cursor: pointer;
   font-weight: 700; width: 100%; transition: border-color .15s, background .15s; background: transparent; color: var(--ink); }}
 .drop:hover {{ border-color: var(--primary); background: var(--surface-2); }}

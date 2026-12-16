@@ -7,7 +7,7 @@ from nicegui.testing import User
 from meldesystem import store
 from meldesystem.domain import ERFOLG_SPRUECHE, erfolg_spruch, kontakt_teile
 
-SUCHE = '🔍 Suchen nach Top, Name, Ort, Nummer oder Schaden …'
+SUCHE = '🔍 Suchen nach Top, Name, Ort, Nummer, Schaden oder „GU“ …'
 
 
 def test_spruch_fest_je_meldung() -> None:
