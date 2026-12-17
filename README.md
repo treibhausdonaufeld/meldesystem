@@ -59,6 +59,20 @@ die App dann nicht. Zum Ausprobieren gibt es den Probebetrieb ohne Anmeldung (Pe
 Hausmeisterei; erfundene Beispiele gibt es zusätzlich mit `SEED_EXAMPLES=true`. Den Probebetrieb nie öffentlich erreichbar
 betreiben: Jede Person kann sich dort als jede andere ausgeben.
 
+### Lese-API für das Dashboard
+
+`GET /api/v1/me/issues?relation=mine&status=open&limit=8` liefert die offenen Meldungen der Person, der das
+Bearer-Token gehört (`Authorization: Bearer …`). Das Token stellt authentik per Token-Exchange vom Dashboard auf das
+Meldesystem aus; geprüft werden Signatur (JWKS), Aussteller (`API_ISSUER`, Voreinstellung `OIDC_ISSUER`), Zielgruppe
+(`API_AUDIENCE`, Voreinstellung `OIDC_CLIENT_ID`) und Ablauf. Die Person wird wie bei der Anmeldung über den
+Benutzernamen zugeordnet, aber **nie angelegt**: unbekannte oder inaktive Personen bekommen `403`.
+
+- `relation=mine` (Voreinstellung): wie „Meine Meldungen“ (selbst gemeldet, gleicher Top, zusätzliche Kontakt- oder
+  Ansprechperson); `reported`: nur selbst (mit-)gemeldet; `responsible`: Meldungen in den Räumen der eigenen Gruppen.
+- `status=open`: alles außer `erledigt`; `limit` 1–50; sortiert nach letzter Änderung, dann Ticketnummer.
+- Die Antwort enthält nur Nummer, Titel, Stand, Dringlichkeit, Ort/Top, Zeitpunkte und Link — keine Beschreibung,
+  Kontaktdaten, Notizen, Anhänge oder Maßnahmen. `API_ENABLED=false` schaltet die API ab.
+
 ```bash
 uv sync                        # Python 3.15 und alle Abhängigkeiten (inkl. Entwicklungs-Werkzeuge)
 uv sync -U                     # alle Pakete auf die neueste erlaubte Version aktualisieren
