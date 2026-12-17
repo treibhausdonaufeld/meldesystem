@@ -53,6 +53,13 @@ class Settings:
         self.oidc_client_id = e('OIDC_CLIENT_ID', '')
         self.oidc_client_secret = e('OIDC_CLIENT_SECRET', '')
         self.oidc_scopes = e('OIDC_SCOPES', 'openid email profile')
+        # Lese-API für das Dashboard (/api/v1/me/issues): Bearer-Token von authentik (per Token-Exchange für diese App
+        # ausgestellt). Geprüft werden Signatur (JWKS), Aussteller und Zielgruppe; Voreinstellung = eigener OIDC-Provider.
+        self.api_enabled = _bool('API_ENABLED', True)
+        self.api_issuer = e('API_ISSUER', self.oidc_issuer)
+        self.api_audience = e('API_AUDIENCE', self.oidc_client_id)
+        self.api_jwks_url = e('API_JWKS_URL', '')  # leer: aus {API_ISSUER}.well-known/openid-configuration
+        self.api_algorithms = _list('API_ALGORITHMS', 'RS256,ES256')
         # Ohne Anmeldung: Personenwechsel und Beispieldaten (nur zum Ausprobieren!)
         self.dev_mode = not self.auth_enabled and _bool('DEV_MODE', True)
         self.seed_examples = self.dev_mode and _bool('SEED_EXAMPLES', False)  # ohne Beispieldaten startet die App leer

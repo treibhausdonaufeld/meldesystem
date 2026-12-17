@@ -10,7 +10,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from nicegui import app
 
-from . import auth, beispiele, mailer, matrix, org, store, worker
+from . import api, auth, beispiele, mailer, matrix, org, store, worker  # noqa: F401  (api registriert /api/v1/)
 from .config import settings
 from .db import get_db
 from .migrations import stand
@@ -53,7 +53,8 @@ def beenden() -> None:
     _stop.set()
 
 
-OFFEN = ('/auth/', '/static/', '/_nicegui/', '/api/health', '/api/inbound/', '/favicon')
+# /api/v1/ prüft selbst ein Bearer-Token (Dashboard), statt der Sitzung
+OFFEN = ('/auth/', '/static/', '/_nicegui/', '/api/health', '/api/inbound/', '/api/v1/', '/favicon')
 
 
 @app.middleware('http')
