@@ -55,7 +55,8 @@ def versende(dok: dict) -> tuple[str, str]:
         try:
             if weg == 'matrix' and settings.matrix_enabled and p and p.get('matrix'):
                 b = matrix.bot() or matrix.Matrix()
-                b.direktnachricht(p['matrix'], (f'{dok["subject"]}\n\n' if dok['subject'] else '') + dok['body'])
+                ts = [t for t in map(store.meldung, dok['tickets']) if t]
+                b.direktnachricht(p['matrix'], texts.verlinken((f'{dok["subject"]}\n\n' if dok['subject'] else '') + dok['body'], ts))
                 erledigt.append('Matrix')
             elif weg == 'email' and settings.smtp_enabled and p and p.get('email'):
                 mailer.dokument_senden(dok, dok['tickets'], [p['email']])

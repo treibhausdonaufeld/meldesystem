@@ -127,6 +127,8 @@ class Matrix:
 
     def senden(self, raum: str, text: str, bezug: dict | None = None) -> str:
         inhalt: dict = {"msgtype": "m.text", "body": text}
+        if re.search(r"\[[^\]\n]+\]\(https?://", text):  # Markdown-Links klickbar zeigen
+            inhalt |= {"format": "org.matrix.custom.html", "formatted_body": texts.markdown_html(text)}
         if bezug:
             inhalt["m.relates_to"] = bezug
         return self._put(f"/_matrix/client/v3/rooms/{quote(raum)}/send/m.room.message/{uuid.uuid4().hex}", inhalt)["event_id"]
