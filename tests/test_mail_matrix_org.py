@@ -367,3 +367,59 @@ def test_organisation_mit_top_und_raeumen(umgebung, monkeypatch):
     assert 'Viertelsaal' not in namen and 'Werkstatt' in namen and store.raum('Werkstatt')['source'] == 'manual'
     assert store.raum('Viertelsaal')['name'] == 'Viertelsaal'  # bleibt für alte Meldungen auflösbar
     assert store.raum_kontakt('Werkstatt')['id'] == 'lu'
+
+
+def test_matrix_nachricht_verlinkt_meldung(umgebung, monkeypatch):
+    from meldesystem import matrix, texts
+
+    monkeypatch.setattr(config.settings, 'matrix_homeserver', 'https://matrix.example')
+    monkeypatch.setattr(config.settings, 'matrix_token', 'x')
+    umgebung.x("UPDATE persons SET matrix='@mira:treibhaus.example' WHERE id='mira'")
+    t = store.meldung_anlegen(_p('mira'), 'Leistung nur auf 75%', ort='Wohnung', kontakt=['matrix'])
+    umgebung.x("UPDATE outbox SET status='gesendet'")
+    store.an_melder_senden(t, f'Deine Meldung {t["id"]}: {t["title"]}', texts.mieter(t, 'Mathias', 0), _p('jonas'))
+    gesendet = []
+
+    class Bot:
+        def direktnachricht(self, mxid, text):
+            gesendet.append((mxid, text))
+
+    monkeypatch.setattr(matrix, '_bot', Bot())
+    worker.warteschlange_abarbeiten()
+    url = texts.link(t['id'])
+    assert gesendet and gesendet[0][0] == '@mira:treibhaus.example'
+    text = gesendet[0][1]
+    assert text.startswith(f'Deine [Meldung {t["id"]}: Leistung nur auf 75%]({url})\n\n')
+    assert f'Deine [Meldung {t["id"]} („Leistung nur auf 75%“)]({url}) ist bei uns angekommen.' in text
+    # Email bleibt ohne Markdown
+    assert '](' not in store.dokument(umgebung.wert("SELECT id FROM documents WHERE kind='nachricht' ORDER BY at DESC LIMIT 1"))['body']
+
+
+def test_verlinken_und_html():
+    from meldesystem import texts
+
+    t = {'id': '2026-12-004', 'title': 'Licht <aus>'}
+    url = texts.link(t['id'])
+    assert texts.verlinken(f'Zu Meldung {t["id"]}, nicht 2026-12-0045. {url}', [t]) == f'Zu Meldung {t["id"]}, nicht 2026-12-0045. {url}'  # schon verlinkt
+    v = texts.verlinken('Meldung 2026-12-004 „Licht <aus>“ und 2026-12-0045', [t])
+    assert v == f'[Meldung 2026-12-004 „Licht <aus>“]({url}) und 2026-12-0045'
+    assert texts.markdown_html(v + '\nx') == f'<a href="{url}">Meldung 2026-12-004 „Licht &lt;aus&gt;“</a> und 2026-12-0045<br>x'
+
+
+def test_matrix_senden_mit_formatted_body():
+    from meldesystem import matrix
+
+    inhalte = []
+
+    def antwort(request: httpx.Request) -> httpx.Response:
+        import json
+        inhalte.append(json.loads(request.content))
+        return httpx.Response(200, json={'event_id': '$e'})
+
+    with httpx.Client(transport=httpx.MockTransport(antwort), base_url='https://matrix.example') as client:
+        bot = matrix.Matrix(client=client)
+        bot.senden('!r:x', 'Deine [Meldung 1](https://melde.example/meldung/1)\nHallo')
+        bot.senden('!r:x', 'Ohne Link')
+    assert inhalte[0]['format'] == 'org.matrix.custom.html'
+    assert inhalte[0]['formatted_body'] == 'Deine <a href="https://melde.example/meldung/1">Meldung 1</a><br>Hallo'
+    assert 'formatted_body' not in inhalte[1]
