@@ -79,17 +79,47 @@ async def test_willkommensseite(user: User, umgebung) -> None:
     await user.should_see('Herzlich Willkommen auf der Seite der Hausmeisterei')
     await user.should_see('Neue Meldung erstellen')
     await user.should_see('Meine Meldungen ansehen')
-    await user.should_see('Zur Hausmeisterei')  # Jonas ist in der Hausmeisterei
+    await user.should_see('Zur Hausmeisterei')  # Jonas ist in der Hausmeisterei: kein Chat-Link
+    await user.should_not_see('Für Fragen & Anliegen')
+    await user.should_see('Aktuelle Meldungen zu unseren Allgemeinflächen')
     await user.should_see('Sauna heizt nicht')
     await user.should_not_see('Fliese locker')  # hat Zeit
     await user.should_not_see('Fenster undicht')  # Wohnung, nicht Allgemeinfläche
     await user.should_not_see('Alle Meldungen')  # keine linke Spalte
+    # Hausmeisterei (Jonas) öffnet die Meldung in ihrer Ansicht, auch wenn sie zuletzt „Meine Meldungen“ angesehen hat
+    app.storage.user['modus'] = 'meine'
+    user.find(marker=f'fall-{sauna["id"]}').click()
+    await user.should_see('An die Hausverwaltung melden')
     app.storage.user['dev_uid'] = 'mira'
     await user.open('/')
     await user.should_see('Sauna heizt nicht')
+    await user.should_see('Für Fragen & Anliegen klicke hier und schreibe uns im Chat')  # Mieterin: Chat statt Hausmeisterei
     await user.should_not_see('Zur Hausmeisterei')
     user.find(marker=f'fall-{sauna["id"]}').click()
     await user.should_see('gemeldet von Aylin Probe')
+    await user.should_see('Weißt Du etwas dazu?')
+    user.find(marker='info-feld').type('Jetzt ist auch das Licht aus')
+    user.find(marker='info-senden').click()
+    await user.should_see('Hausmeister sind informiert')
+    eintraege = [e['text'] for e in store.verlauf(sauna['id'])]
+    assert 'Info an die Hausmeisterei (Top 7):\nJetzt ist auch das Licht aus' in eintraege
+    assert not store.meldung(sauna['id'])['seen_hm']
+
+
+def test_info_an_hm_nur_allgemein(umgebung):
+    w = store.meldung_anlegen(_p('aylin'), 'Fenster undicht', ort='Wohnung')
+    assert not store.info_an_hm(w, _p('mira'), 'Hallo')  # fremde Wohnung: nein
+    assert not store.info_an_hm(store.meldung_anlegen(_p('aylin'), 'Sauna kalt', ort='Sauna'), _p('mira'), '  ')  # leer: nein
+
+
+async def test_ohne_chat_link_keine_pille(user: User, umgebung, monkeypatch) -> None:
+    from meldesystem.config import settings
+    monkeypatch.setattr(settings, 'hm_chat_url', '')
+    await user.open('/')
+    app.storage.user['dev_uid'] = 'mira'
+    await user.open('/')
+    await user.should_see('Neue Meldung erstellen')
+    await user.should_not_see('Für Fragen & Anliegen')
 
 
 def test_fotos_von_allgemeinflaechen_fuer_alle(umgebung):

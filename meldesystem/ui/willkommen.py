@@ -1,10 +1,12 @@
 """Willkommensseite: Das erste, was man sieht, wenn man das Meldesystem aus Nextcloud öffnet (Wunsch Christian 19.12.2026).
-Ohne linke Spalte; zwei große Pillen (Neue Meldung, Meine Meldungen, für die Hausmeisterei eine dritte) und darunter, was auf den
-Allgemeinflächen gerade dringend ist, damit niemand dasselbe noch einmal meldet."""
+Ohne linke Spalte; zwei große Pillen (Neue Meldung, Meine Meldungen), darunter eine breite Pille zum Chat der Hausmeisterei und
+die aktuellen Meldungen zu den Allgemeinflächen, damit niemand dasselbe noch einmal meldet. Die Hausmeisterei öffnet eine Meldung
+in ihrer Ansicht, alle anderen sehen sie im Fenster und können der Hausmeisterei dort eine Info schreiben."""
 from fastapi import Request
-from nicegui import ui
+from nicegui import app, ui
 
 from .. import store
+from ..config import settings
 from .fall import fall_dialog, fall_zeile
 from .layout import live, seite
 
@@ -42,18 +44,34 @@ def willkommen(request: Request):
                     with ui.link(target='/hm').classes('wk-pille hm'):
                         ui.label('🛠️').classes('wk-pille-zeichen')
                         ui.label('Zur Hausmeisterei')
+                elif settings.hm_chat_url:  # Chat nur für Mieterinnen und Mieter (Wunsch Christian 20.12.2026)
+                    with ui.link(target=settings.hm_chat_url, new_tab=True).classes('wk-pille hm chat'):
+                        ui.label('💬').classes('wk-pille-zeichen')
+                        ui.label('Für Fragen & Anliegen klicke hier und schreibe uns im Chat')
+
+            # Das Fenster hängt außerhalb der Liste: Neuzeichnen der Liste (z. B. nach dem Senden einer Info) schließt es sonst
+            ablage = ui.element('div').classes('hidden')
+
+            def oeffnen(t: dict) -> None:
+                if store.ist_hm(p):  # Hausmeisterei: Bearbeitung mit Verlauf und Meldewegen
+                    app.storage.user['modus'] = 'hm'
+                    ui.navigate.to(f'/meldung/{t["id"]}')
+                else:
+                    ablage.clear()
+                    with ablage:
+                        fall_dialog(t, p)
 
             @ui.refreshable
             def liste():
                 ts = store.allgemein_dringend()
                 with ui.column().classes('wk-liste w-full gap-2'):
-                    ui.label('Gerade dringend auf den Allgemeinflächen').classes('wk-liste-titel')
+                    ui.label('Aktuelle Meldungen zu unseren Allgemeinflächen').classes('wk-liste-titel')
                     if not ts:
                         ui.label('Zurzeit ist auf den Allgemeinflächen nichts dringend oder bald fällig.').classes('hint')
                         return
                     ui.label('Diese Schäden kennen wir schon und kümmern uns darum. Du musst sie nicht noch einmal melden. '
                              'Ein Klick zeigt Dir mehr.').classes('hint q-mb-xs')
                     for t in ts:
-                        fall_zeile(t, lambda _=None, t=t: fall_dialog(t))
+                        fall_zeile(t, lambda _=None, t=t: oeffnen(t))
             liste()
             live(liste.refresh)

@@ -107,7 +107,7 @@ def kontrolle_karte(p: dict, nach, hat_meldungen: bool = True) -> None:
                 ui.button('Abbrechen', on_click=d.close).props('unelevated rounded no-caps size=lg').classes('knopf')
         d.open()
     with ui.element('div').classes('kontrolle-karte'):
-        ui.label(f'Stimmt alles? Fehlt nichts? Bitte schau die Meldungen von Top {top} oben durch und bestätige es dann einmal für Euren Haushalt.'
+        ui.label(f'Stimmt alles? Fehlt nichts? Bitte schau die Meldungen von Top {top} durch und bestätige es dann einmal für Euren Haushalt.'
                  if hat_meldungen else f'Ist in Top {top} nichts kaputt oder fehlt eine Meldung? Wenn alles passt, bestätige es bitte einmal für Euren Haushalt.'
                  ).classes('kk-text')
         ui.button('✓ Habe alles kontrolliert', on_click=bestaetigen).props('unelevated rounded no-caps color=positive size=lg').classes('kontrolle-pille')
@@ -122,10 +122,14 @@ def meine_meldungen(request: Request):
         @ui.refreshable
         def inhalt():
             ts = store.meldungen_von(p)
-            titel('Meine Meldungen', f'Meldungen von Dir und aus Top {p["top"]}'
-                  f'{", und wo Du als zusätzliche Kontaktperson angegeben bist" if any(store.ist_zusatz(t, p["id"]) for t in ts) else ""}'
-                  f'{", und wo Du als Ansprechperson eingetragen bist" if any(store.ist_ansprech_person(t, p["id"]) for t in ts) else ""}.'
-                  if p.get('top') else 'Alles, was Du gemeldet hast, mit dem aktuellen Stand.')
+            # „Habe alles kontrolliert“ steht oben neben der Überschrift (Wunsch Christian 20.12.2026)
+            with ui.element('div').classes('meine-kopf'):
+                with ui.column().classes('meine-kopf-titel gap-0'):
+                    titel('Meine Meldungen', f'Meldungen von Dir und aus Top {p["top"]}'
+                          f'{", und wo Du als zusätzliche Kontaktperson angegeben bist" if any(store.ist_zusatz(t, p["id"]) for t in ts) else ""}'
+                          f'{", und wo Du als Ansprechperson eingetragen bist" if any(store.ist_ansprech_person(t, p["id"]) for t in ts) else ""}.'
+                          if p.get('top') else 'Alles, was Du gemeldet hast, mit dem aktuellen Stand.')
+                kontrolle_karte(p, inhalt.refresh, bool(ts))
             for t in store.faellige_nachfragen(p):
                 nachfrage_karte(t, p)
             offen = [t for t in ts if t['status'] != 'erledigt']
@@ -136,7 +140,6 @@ def meine_meldungen(request: Request):
                     leer('Du hast noch nichts gemeldet.')
                     ui.button('+ Neue Meldung', on_click=lambda: ui.navigate.to('/neu')).props('unelevated color=primary no-caps size=lg')
             tickets(offen)
-            kontrolle_karte(p, inhalt.refresh, bool(ts))
             if fertig:
                 with ui.element('details').classes('gruppe q-mt-md'):
                     with ui.element('summary'):

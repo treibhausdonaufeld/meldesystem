@@ -1111,6 +1111,18 @@ def notiz_an_hm(t: dict, p: dict, text: str) -> None:
         bump()
 
 
+def info_an_hm(t: dict, p: dict, text: str) -> bool:
+    """Info zu einer fremden Meldung auf einer Allgemeinfläche (Willkommensseite, Wunsch Christian 20.12.2026): steht im Verlauf,
+    und die Meldung gilt für die Hausmeisterei wieder als ungelesen."""
+    if not text.strip() or not (allgemein(t) or sichtbar(t, p)):
+        return False
+    with get_db().tx():
+        eintrag(t['id'], p['name'], 'mieter', f'Info an die Hausmeisterei{f" (Top {p["top"]})" if p.get("top") else ""}:\n{text.strip()}')
+        get_db().x('UPDATE tickets SET seen_hm=0 WHERE id=?', (t['id'],))
+        bump()
+    return True
+
+
 def faellige_nachfragen(p: dict) -> list[dict]:
     return [t for t in meldungen_von(p) if t['status'] != 'erledigt' and t['next_check'] and t['next_check'] <= jetzt() and not nur_melden(t)
             and (gehoert_zu(t, p['id']) or wohnt_mit(t, p))]

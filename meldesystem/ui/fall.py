@@ -1,5 +1,6 @@
 """Eine Meldung nur zum Lesen, im Fenster: für Meldungen auf Allgemeinflächen, die alle im Haus sehen dürfen
-(Willkommensseite und Abgleich beim Melden). Ohne Knöpfe zum Ändern; die eigene Bearbeitung bleibt auf /meldung."""
+(Willkommensseite und Abgleich beim Melden). Ohne Knöpfe zum Ändern; die eigene Bearbeitung bleibt auf /meldung.
+Auf der Willkommensseite kann man der Hausmeisterei eine Info dazu schreiben."""
 from nicegui import ui
 
 from .. import store
@@ -42,12 +43,34 @@ def fall_inhalt(t: dict) -> None:
         fotos(t)
 
 
-def fall_dialog(t: dict) -> None:
+def fall_dialog(t: dict, p: dict | None = None) -> None:
+    """Mit ``p`` (Willkommensseite) kann man der Hausmeisterei eine Info zur Meldung schreiben."""
     with ui.dialog() as d, ui.card().classes('fall-dialog'):
         fall_inhalt(t)
+        if p:
+            info_feld(t, p)
         with ui.row().classes('w-full justify-end q-mt-md'):
             ui.button('Schließen', on_click=d.close).props('unelevated rounded no-caps').classes('knopf q-px-lg')
     d.open()
+
+
+def info_feld(t: dict, p: dict) -> None:
+    """„Weißt Du etwas dazu?“: Textfeld und Pille; die Info landet im Verlauf der Meldung bei der Hausmeisterei."""
+    with ui.column().classes('fall-info gap-2 w-full'):
+        ui.label('Weißt Du etwas dazu?').classes('fall-info-titel')
+        ui.label('Schreib der Hausmeisterei eine Info, z. B. wenn es schlimmer geworden ist oder Du etwas beobachtet hast.').classes('hint')
+        feld = ui.textarea(placeholder='Deine Info an die Hausmeisterei …').props('outlined autogrow').classes('w-full').mark('info-feld')
+
+        def senden() -> None:
+            if not (feld.value or '').strip():
+                ui.notify('Bitte erst etwas schreiben.', type='warning')
+                return
+            if store.info_an_hm(t, p, feld.value):
+                feld.set_value('')
+                knopf.set_text('✓ Hausmeister sind informiert')
+                knopf.props('color=positive')
+                ui.notify('Danke! Die Hausmeisterei hat Deine Info.', type='positive')
+        knopf = ui.button('📨 Info an die Hausmeisterei senden', on_click=senden).props('unelevated rounded no-caps color=primary').classes('fall-info-pille').mark('info-senden')
 
 
 def fall_zeile(t: dict, on_click) -> None:
