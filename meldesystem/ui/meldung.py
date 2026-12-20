@@ -140,6 +140,11 @@ def kopfkarte(t: dict) -> None:
         with ui.column().classes('items-end gap-1'):
             ui.label('Aktueller Stand').classes('hint')
             stand_chip(t['status']).style('font-size: 15.5px; padding: 6px 16px')
+            info = store.abschluss_info(t)
+            if info:  # wer abgeschlossen hat (Wunsch Christian 19.12.2026)
+                wer, wann = info
+                ui.html(f'<span class="hint">Abgeschlossen{" von <b>" + _esc(wer) + "</b>" if wer else ""}{" am " + datum(wann) if wann else ""}</span>',
+                        sanitize=False).classes('abgeschlossen-von')
 
 
 def details_karte(t: dict, hm: bool, p: dict, bearbeiten=None) -> None:
@@ -235,7 +240,7 @@ def meldung_seite(request: Request, tid: str):
         def inhalt():
             x = store.meldung(tid)
             with ui.element('div').classes('meldungsseite w-full'):
-                oberleiste('/hm' if als_hm else '/')
+                oberleiste('/hm' if als_hm else '/meine')
                 kopfkarte(x)
                 if als_hm:
                     hm_ansicht(x, p)

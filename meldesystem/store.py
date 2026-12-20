@@ -1427,3 +1427,247 @@ def csv_export(ts: list[dict]) -> str:
         w.writerow([t['id'], t['title'], t['room'], raum(t['room'])['area'], t['top'] if ist_top_ort(t['room']) else '', melder(t)['name'], ansprech_text(t),
                     t['trade'], DRINGLICHKEIT[t['urgency']]['kurz'], STATUS[t['status']], 'ja' if t.get('warranty') else '', t['hv_nr'], datetime.fromtimestamp(t['created']).strftime('%d.%m.%Y'), t['description']])
     return '﻿' + out.getvalue()  # BOM, damit Excel die Umlaute erkennt
+
+
+# ---------- Allgemeinflächen: für alle im Haus sichtbar, damit nichts doppelt gemeldet wird ----------
+def allgemein(t: dict) -> bool:
+    """Meldung auf einer Allgemeinfläche (nicht Wohnung oder Balkon). Alle im Haus sehen sie samt Fotos und Namen
+    (Beschluss Christian 19.12.2026), aber nur zum Lesen."""
+    return not ist_top_ort(t['room'])
+
+
+def allgemein_dringend() -> list[dict]:
+    """Offene Meldungen auf Allgemeinflächen, die dringend sind oder bald erledigt werden sollen (Dringlichkeit 1 und 2)."""
+    return sorted([t for t in meldungen("WHERE status<>'erledigt' AND urgency IN (1,2)") if allgemein(t)],
+                  key=lambda t: (t['urgency'], -t['created']))
+
+
+# Abgleich beim Melden: Wörter ohne Umlaute, ohne Füllwörter. Zwei Wörter gelten als gleich, wenn sie gleich anfangen und sich
+# nur in der Endung unterscheiden (flackert/flackerndes, Tür/Türe, Licht/Lichter), nicht aber Waschmaschine/Waschbecken.
+_FUELLWOERTER = set("""
+aber alle allem allen aller alles als also am an auch auf aus bei beim bin bis bitte da dabei damit dann das dass dem den der des dessen die dies
+diese diesem diesen dieser dieses doch dort du durch ein eine einem einen einer eines er es etwa etwas fuer gegen geht gibt hab habe haben hat hatte
+hier ich ihr im immer in ist ja jetzt kann kein keine man mehr mein meine mich mir mit muss nach nicht noch nur ob oder ohne schon sehr sein seit sich
+sie sind so sowie ueber um und uns unser unsere vom von vor war waren was weil wenn wer wie wieder wir wird wo zu zum zur mal ganz gerade leider
+seitdem gestern heute morgen tag tage tagen woche wochen hallo danke liebe lieber gruesse lg bzw usw sowas wurde wurden worden werden
+""".split())
+AEHNLICH_GRENZE = 0.55  # ab hier fragt die App nach: „Handelt es sich um denselben Fall?“ (Wahrscheinlichkeit soll sehr hoch sein)
+AEHNLICH_GRENZE_WOHNUNG = 0.6  # in der Wohnung stehen oft viele ähnliche Mängel nebeneinander (z. B. Kratzer im Parkett in mehreren Zimmern)
+AEHNLICH_GRENZE_TEXT = 0.6  # Vorschläge im Posteingang HV (ohne Ort, nur zum Anklicken)
+# Nennen zwei Titel verschiedene Seiten, Zimmer oder Stockwerke, ist es kaum derselbe Schaden („Fenster links undicht“ und
+# „Fenster rechts undicht“): dann zählt die Ähnlichkeit nur zu einem Teil.
+_GEGENSAETZE = [
+    dict.fromkeys(('links', 'linke', 'linken', 'linker', 'linkes'), 'L') | dict.fromkeys(('rechts', 'rechte', 'rechten', 'rechter', 'rechtes'), 'R'),
+    dict.fromkeys(('oben', 'obere', 'oberen', 'oberer'), 'O') | dict.fromkeys(('unten', 'untere', 'unteren', 'unterer'), 'U'),
+    dict.fromkeys(('vorne', 'vordere', 'vorderen', 'vorderer'), 'V') | dict.fromkeys(('hinten', 'hintere', 'hinteren', 'hinterer'), 'H'),
+    dict.fromkeys(('wohnzimmer', 'wz', 'wohnraum', 'wozi', 'wohnbereich'), 'WZ') | dict.fromkeys(('schlafzimmer', 'sz', 'schlafraum'), 'SZ')
+    | dict.fromkeys(('kinderzimmer', 'kiz'), 'KZ') | dict.fromkeys(('kueche',), 'K') | dict.fromkeys(('bad', 'badezimmer'), 'B')
+    | dict.fromkeys(('wc', 'klo', 'toilette'), 'WC') | dict.fromkeys(('flur', 'vorraum', 'diele'), 'F'),
+]
+_STOCK_RE = re.compile(r'\b(\d{1,2})\s*\.?\s*(?:og|stock|obergeschoss|etage)\b|\b(eg|ug|dg|erdgeschoss|untergeschoss|dachgeschoss)\b', re.I)
+GEGENSATZ_FAKTOR = 0.4
+
+
+def _falten(text: str) -> str:
+    return (text or '').lower().replace('ß', 'ss').replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')
+
+
+# Wörter, die im Haus dasselbe meinen
+_GLEICH = {'aufzug': 'lift', 'fahrstuhl': 'lift', 'eingangstuer': 'haustuer', 'eingangstuere': 'haustuer', 'haustor': 'haustuer', 'klo': 'wc',
+           'toilette': 'wc', 'lampe': 'licht', 'lampen': 'licht', 'leuchte': 'licht', 'beleuchtung': 'licht', 'fahrradraum': 'fahrradkeller'}
+
+
+def _woerter(text: str) -> set[str]:
+    return {_GLEICH.get(w, w) for w in re.findall(r'[a-z0-9]+', _falten(text)) if w not in _FUELLWOERTER and len(w) >= 2 or w.isdigit()}
+
+
+def _gegensatz(titel_a: str, titel_b: str) -> bool:
+    """Nennen beide Titel eine Seite, ein Zimmer oder ein Stockwerk, aber nicht dasselbe?"""
+    wa, wb = set(re.findall(r'[a-z0-9]+', _falten(titel_a))), set(re.findall(r'[a-z0-9]+', _falten(titel_b)))
+    for gruppe in _GEGENSAETZE:
+        ga, gb = {gruppe[w] for w in wa if w in gruppe}, {gruppe[w] for w in wb if w in gruppe}
+        if ga and gb and not ga & gb:
+            return True
+    sa = {(m.group(1) or m.group(2)[:1]).lower() for m in _STOCK_RE.finditer(_falten(titel_a))}
+    sb = {(m.group(1) or m.group(2)[:1]).lower() for m in _STOCK_RE.finditer(_falten(titel_b))}
+    return bool(sa and sb and not sa & sb)
+
+
+def _passt(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if a.isdigit() or b.isdigit() or min(len(a), len(b)) < 4:
+        return False
+    n = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        n += 1
+    return n >= 4 and n >= min(len(a), len(b)) - 1
+
+
+def _gewichte(texte: list[set[str]]) -> dict[str, float]:
+    """Seltene Wörter zählen mehr als solche, die in vielen Meldungen stehen (kaputt, defekt …)."""
+    import math
+    df: dict[str, int] = {}
+    for ws in texte:
+        for w in ws:
+            df[w] = df.get(w, 0) + 1
+    n = len(texte)
+    return {w: math.log((n + 1) / (d + 1)) + 1 for w, d in df.items()}
+
+
+def _deckung(a: set[str], b: set[str], idf: dict[str, float]) -> float:
+    """Wie viel (gewichtet) von a sich in b wiederfindet, und umgekehrt: harmonisches Mittel beider Anteile."""
+    if not a or not b:
+        return 0.0
+    standard = max(idf.values(), default=1.0)
+    ga = sum(idf.get(w, standard) for w in a)
+    gb = sum(idf.get(w, standard) for w in b)
+    ta = sum(idf.get(w, standard) for w in a if any(_passt(w, v) for v in b)) / ga
+    tb = sum(idf.get(w, standard) for w in b if any(_passt(w, v) for v in a)) / gb
+    return 2 * ta * tb / (ta + tb) if ta + tb else 0.0
+
+
+def aehnlichkeit(titel_a: str, text_a: str, titel_b: str, text_b: str, idf: dict[str, float]) -> float:
+    """0 bis 1; der Titel zählt mehr als die Beschreibung."""
+    ta, tb = _woerter(titel_a), _woerter(titel_b)
+    alle_a, alle_b = ta | _woerter(text_a), tb | _woerter(text_b)
+    wert = 0.6 * _deckung(ta, tb, idf) + 0.4 * _deckung(alle_a, alle_b, idf)
+    return wert * GEGENSATZ_FAKTOR if _gegensatz(titel_a, titel_b) else wert
+
+
+def _idf_aller_meldungen() -> dict[str, float]:
+    return _gewichte([_woerter(f'{t["title"]} {t["description"]}') for t in get_db().q('SELECT title, description FROM tickets')])
+
+
+def aehnliche_meldungen(titel: str, beschreibung: str, ort: str, top: str, p: dict, grenze: float | None = None,
+                        hoechstens: int = 3) -> list[dict]:
+    """Offene Meldungen, die sehr wahrscheinlich denselben Schaden meinen: gleicher Ort (in der Wohnung auch derselbe Top,
+    und nur Meldungen, die p sehen darf) und sehr ähnlicher Text. Die ähnlichste zuerst; t['aehnlich'] = Wert 0 bis 1."""
+    in_wohnung = ist_top_ort(ort)
+    if grenze is None:
+        grenze = AEHNLICH_GRENZE_WOHNUNG if in_wohnung else AEHNLICH_GRENZE
+    if in_wohnung and not top:
+        return []
+    kandidaten = [t for t in meldungen("WHERE status<>'erledigt' AND room=?", (ort,))
+                  if ((t['top'] == top and sichtbar(t, p)) if in_wohnung else allgemein(t))]
+    if not kandidaten:
+        return []
+    idf = _idf_aller_meldungen()
+    for t in kandidaten:
+        t['aehnlich'] = aehnlichkeit(titel, beschreibung, t['title'], t['description'], idf)
+    return sorted([t for t in kandidaten if t['aehnlich'] >= grenze], key=lambda t: -t['aehnlich'])[:hoechstens]
+
+
+def aehnliche_zu_text(betreff: str, text: str, ausser: Iterable[str] = (), grenze: float = AEHNLICH_GRENZE_TEXT, hoechstens: int = 3) -> list[dict]:
+    """Vorschläge für eine Email im Posteingang HV: offene Meldungen, deren Titel sich in der Email wiederfindet.
+    Nennt die Email ein Top („Top 12“), zählen Meldungen aus diesem Top mehr und solche aus anderen Tops weniger."""
+    schon = set(ausser)
+    kandidaten = [t for t in meldungen("WHERE status<>'erledigt'") if t['id'] not in schon]
+    roh = f'{betreff}\n{ohne_zitat(text)}'
+    ws = _woerter(roh)
+    if not kandidaten or not ws:
+        return []
+    tops_im_text = set(re.findall(r'\btop\s*(\d+)', _falten(roh)))
+    idf = _idf_aller_meldungen()
+    standard = max(idf.values(), default=1.0)
+    for t in kandidaten:
+        tw = _woerter(t['title'])
+        gesamt = sum(idf.get(w, standard) for w in tw)
+        wert = sum(idf.get(w, standard) for w in tw if any(_passt(w, v) for v in ws)) / gesamt if gesamt else 0.0
+        if tops_im_text and t['top']:
+            wert += 0.25 if t['top'] in tops_im_text else -0.25
+        t['aehnlich'] = max(0.0, min(wert, 1.0))
+    return sorted([t for t in kandidaten if t['aehnlich'] >= grenze], key=lambda t: -t['aehnlich'])[:hoechstens]
+
+
+# ---------- „Habe alles kontrolliert“: jeder Haushalt bestätigt einmal ----------
+def haushalt_kontrolle(top: str) -> dict | None:
+    return get_db().one('SELECT * FROM household_checks WHERE top=?', (str(top),)) if top else None
+
+
+def haushalt_bestaetigt(top: str) -> bool:
+    k = haushalt_kontrolle(top)
+    return bool(k and k['confirmed_at'])
+
+
+def haushalt_von(p: dict) -> str:
+    """Top der Person: aus dem Konto, sonst aus der Organisations-API (top_residents)."""
+    top = str(p.get('top') or '').strip()
+    return top or str(get_db().wert('SELECT top FROM top_residents WHERE person_id=? ORDER BY top LIMIT 1', (p['id'],), '') or '')
+
+
+def haushalt_bestaetigen(p: dict) -> bool:
+    """Für den ganzen Haushalt (Top) der Person; es zählt die erste Bestätigung."""
+    top = haushalt_von(p)
+    if not top:
+        return False
+    with get_db().tx():
+        get_db().x('INSERT INTO household_checks(top, confirmed_by, confirmed_at) VALUES(?,?,?) ON CONFLICT(top) DO UPDATE SET '
+                   'confirmed_by=COALESCE(household_checks.confirmed_by, excluded.confirmed_by), '
+                   'confirmed_at=COALESCE(household_checks.confirmed_at, excluded.confirmed_at)', (top, p['id'], jetzt()))
+        bump()
+    return True
+
+
+def haushalt_bewohner(top: str) -> list[dict]:
+    """Wer in einem Top wohnt: aus der Organisations-API (top_residents), dazu alle mit diesem Top im Konto."""
+    leute = {p['id']: p for p in top_bewohner(top)}
+    for p in get_db().q("SELECT * FROM persons WHERE active=1 AND top=? AND source IN ('org','login','example')", (str(top),)):
+        leute.setdefault(p['id'], p)
+    return sorted(leute.values(), key=lambda p: p['name'].lower())
+
+
+def haushalte() -> list[dict]:
+    """Alle Haushalte mit Bewohner*innen, Zahl der Meldungen und Stand der Kontrolle. Haushalte sind die Tops aus der
+    Organisations-API; gibt es (noch) keine, die Tops, die bei Personen eingetragen sind."""
+    namen = {t['name']: t.get('label') or '' for t in get_db().q('SELECT name, label FROM tops WHERE active=1')}
+    if not namen:
+        namen = {r['top']: '' for r in get_db().q("SELECT DISTINCT top FROM persons WHERE active=1 AND top<>'' AND source IN ('org','login','example')")}
+    ks = {r['top']: r for r in get_db().q('SELECT * FROM household_checks')}
+    zahl = {r['top']: r['n'] for r in get_db().q("SELECT top, COUNT(*) AS n FROM tickets WHERE top<>'' GROUP BY top")}
+    aus = []
+    for name, label in namen.items():
+        k = ks.get(name) or {}
+        aus.append({'top': name, 'label': label or f'Top {name}', 'bewohner': haushalt_bewohner(name), 'meldungen': zahl.get(name, 0),
+                    'bestaetigt': bool(k.get('confirmed_at')), 'confirmed_by': k.get('confirmed_by'), 'confirmed_at': k.get('confirmed_at'),
+                    'reminded_at': k.get('reminded_at')})
+    return sorted(aus, key=lambda h: (int(h['top']) if h['top'].isdigit() else 10**6, h['top']))
+
+
+def haushalte_stand() -> tuple[int, int]:
+    """(noch nicht bestätigt, alle Haushalte)."""
+    hs = haushalte()
+    return sum(not h['bestaetigt'] for h in hs), len(hs)
+
+
+def haushalte_erinnern(tops_: list[str], betreff: str, text: str, von: dict) -> int:
+    """Erinnerung an alle Bewohner*innen der Haushalte, über Matrix und Email (je nachdem, was eingetragen ist).
+    {Vorname} und {Top} werden je Person ersetzt. Gibt die Zahl der Nachrichten zurück."""
+    n = 0
+    with get_db().tx():
+        for top in tops_:
+            for b in haushalt_bewohner(top):
+                inhalt = text.replace('{Vorname}', vorname(b['name'])).replace('{Top}', str(top))
+                dokument_anlegen('nachricht', hm_name(von), b['name'], betreff, inhalt, empfaenger_id=b['id'], autor_id=von['id'])
+                n += 1
+            get_db().x('INSERT INTO household_checks(top, reminded_at, reminded_by) VALUES(?,?,?) ON CONFLICT(top) DO UPDATE SET '
+                       'reminded_at=excluded.reminded_at, reminded_by=excluded.reminded_by', (str(top), jetzt(), von['id']))
+        bump()
+    return n
+
+
+def abschluss_info(t: dict) -> tuple[str, float | None] | None:
+    """Wer eine abgeschlossene Meldung abgeschlossen hat und wann, für die Kopfleiste: die meldende Person (closed_by),
+    sonst der letzte Eintrag „Stand geändert: … → Abgeschlossen.“ im Verlauf (Hausmeisterei)."""
+    if t['status'] != 'erledigt':
+        return None
+    if t.get('closed_by'):
+        wer = person(t['closed_by'])
+        return (wer or {}).get('name', ''), t['closed_at']
+    e = get_db().one('SELECT who, at FROM events WHERE ticket_id=? AND text LIKE ? ORDER BY at DESC, id DESC LIMIT 1',
+                     (t['id'], f'Stand geändert:%→ {STATUS["erledigt"]}.'))
+    if e:
+        return e['who'], e['at']
+    return ('', t['closed_at']) if t.get('closed_at') else None

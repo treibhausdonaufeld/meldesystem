@@ -15,7 +15,10 @@ pytest_plugins = ['nicegui.testing.user_plugin']
 @pytest.fixture()
 def umgebung(tmp_path, monkeypatch):
     from meldesystem import config, db, store
+    from meldesystem.ui import abgleich
 
+    for k in abgleich.WARTEN:  # Abgleich beim Melden ohne Wartezeiten
+        monkeypatch.setitem(abgleich.WARTEN, k, 0)
     monkeypatch.setattr(config.settings, 'data_dir', tmp_path)
     monkeypatch.setattr(config.settings, 'hv_addresses', ['hv@verwaltung.example'])
     monkeypatch.setattr(config.settings, 'hv_email', 'hv@verwaltung.example')

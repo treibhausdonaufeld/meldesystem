@@ -4,18 +4,20 @@ from datetime import datetime
 from fastapi import Request
 from nicegui import ui
 
-from .. import org, store
+from .. import org, store, texts
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, GW_ENDE, STATUS, datum, erfolg_spruch, jetzt, tage_text, zeit
 from .layout import abschluss_bestaetigen, drucken, feuerwerk, initialen, konfetti, leer, live, seite, titel
 from .meldung import dokument_dialog, hv_dialog
-from .mieter import ort_text, tickets
+from .mieter import abschnitt, ort_text, tickets
 
 SORTIERUNG = {'dringend': 'Dringendes zuerst', 'neu': 'Neueste zuerst', 'alt': 'Älteste zuerst', 'hv': 'Wartet am längsten auf die HV',
               'top': 'Nach Top', 'aktiv': 'Zuletzt geändert'}
 GRUPPIERUNG = {'': 'Keine', 'area': 'Bereich', 'trade': 'Gewerk', 'gu': 'GU', 'urgency': 'Dringlichkeit', 'status': 'Stand', 'top': 'Top',
                'ansprech': 'Ansprechperson', 'group': 'Zuständige Gruppe'}
-KACHELN = {'offen': ('🗂️', 'Offen'), 'neu': ('🆕', STATUS['neu']), 'gemeldet': ('🛠️', STATUS['gemeldet']), 'erledigt': ('✅', STATUS['erledigt'])}
+# Reihenfolge und Namen nach Wunsch Christian 19.12.2026; „Neu“ in der Farbe der NEU-Marke
+KACHELN = {'neu': ('🆕', 'Neu und noch nicht gemeldet'), 'gemeldet': ('🛠️', STATUS['gemeldet']), 'offen': ('🗂️', 'Offen'),
+           'erledigt': ('✅', STATUS['erledigt'])}
 GW_GRUPPE = '🛡️ Gewährleistung GU'
 OHNE_GW = 'Ohne Gewährleistung GU'
 # Suchwörter, die alle Gewährleistungs-Mängel finden (nicht als Teilwort, sonst fände „gu“ auch „gut“ oder „Gummi“)
@@ -75,7 +77,9 @@ def erfolg_banner(p: dict) -> None:
     ts = store.erfolge(p['id'])
     for t in ts:
         wer = store.person(t['closed_by'])
-        with ui.element('div').classes('erfolg-banner').props(f'data-id={t["id"]}'):
+        # ein Klick öffnet die abgeschlossene Meldung (Wunsch Christian 19.12.2026)
+        with ui.element('div').classes('erfolg-banner klickbar').props(f'data-id={t["id"]} role=link tabindex=0 title="Meldung ansehen"').mark(f'erfolg-{t["id"]}') \
+                .on('click', lambda tid=t['id']: ui.navigate.to(f'/meldung/{tid}')).on('keydown.enter', lambda tid=t['id']: ui.navigate.to(f'/meldung/{tid}')):
             with ui.column().classes('gap-0'):
                 ui.label(t['id']).classes('nr')
                 ui.label(ort_text(t)).classes('text-weight-bold text-sm')
@@ -83,8 +87,8 @@ def erfolg_banner(p: dict) -> None:
             with ui.column().classes('gap-0 col'):
                 ui.label(f'🎉 {erfolg_spruch(t["id"])}').classes('text-weight-bold text-subtitle1')
                 ui.label(f'{(wer or {}).get("name", "?")} hat abgeschlossen · {t["title"]}{": " + t["closed_note"] if t["closed_note"] else ""}').classes('text-sm ellipsis-2-lines')
-            ui.button(icon='close', on_click=lambda tid=t['id']: (store.erfolg_wegklicken(tid, p['id']), banner.refresh())
-                      ).props('flat round dense color=white size=sm aria-label="Ausblenden"')
+            ui.button(icon='close').on('click.stop', lambda tid=t['id']: (store.erfolg_wegklicken(tid, p['id']), banner.refresh())
+                                       ).props('flat round dense color=white size=sm aria-label="Ausblenden"')
     feuerwerk([t['id'] for t in ts])
 
 
@@ -330,8 +334,6 @@ def posteingang(request: Request):
     with seite(request, 'Posteingang', nur_hm=True) as p:
         if not p:
             return
-        titel('Posteingang HV', 'Emails, die keiner Meldung automatisch zugeordnet werden konnten, und die automatisch zugeordneten Antworten der Hausverwaltung. '
-              'Erkannte Ticketnummern sind schon vorausgewählt.')
         optionen = {t['id']: f'{t["id"]} · {t["title"]}' for t in store.meldungen()}
 
         @ui.refreshable
@@ -339,38 +341,86 @@ def posteingang(request: Request):
             items = store.posteingang()
             offen = [i for i in items if not i['processed']]
             fertig = [i for i in items if i['processed']]
-            if not offen:
-                leer('Nichts zuzuordnen.')
-            for i in offen:
-                vorschlag = [x for x in store.ids_im_text(f'{i["subject"]}\n{i["body"]}') if x in optionen]
-                with ui.column().classes('karte gap-1 q-mb-md'):
-                    ui.label(i['subject'] or '(ohne Betreff)').classes('karte-titel')
-                    ui.label(f'{i["sender"]} · {zeit(i["at"])}{" · Hausverwaltung" if i["from_hv"] else ""}{" · " + i["reason"] if i["reason"] else ""}').classes('hint')
-                    ui.label(store.ohne_zitat(i['body'])[:1200]).classes('text-sm').style('white-space: pre-wrap')
-                    if vorschlag:
-                        ui.label(f'💡 Erkannt: {", ".join(vorschlag)}').classes('text-sm text-weight-bold')
-                    wahl = ui.select(optionen, value=vorschlag, label='Meldungen zuordnen', multiple=True, with_input=True).props('outlined dense use-chips').classes('w-full')
-                    with ui.row():
-                        ui.button(on_click=lambda iid=i['id'], w=wahl: (store.posteingang_zuordnen(iid, w.value or [], p), ui.notify('Zugeordnet.'))
-                                  if w.value else ui.notify('Bitte eine Meldung wählen.', type='warning')).props('unelevated color=primary no-caps dense') \
-                            .bind_text_from(wahl, 'value', backward=lambda v: f'In {len(v or [])} {"Meldung" if len(v or []) == 1 else "Meldungen"} übernehmen')
-                        if i['document_id']:
-                            ui.button('Ganze Email', on_click=lambda did=i['document_id']: dokument_dialog(did)).props('flat no-caps dense')
-                        ui.button('Ignorieren', on_click=lambda iid=i['id']: (store.get_db().x('UPDATE inbox SET processed=1 WHERE id=?', (iid,)), store.bump())
-                                  ).props('flat no-caps dense')
-            if fertig:
-                with ui.element('details').classes('gruppe q-mt-md'):
-                    with ui.element('summary'):
-                        ui.label('Erledigt')
-                        ui.label(str(len(fertig))).classes('count')
-                    for i in fertig[:100]:
-                        with ui.row().classes('w-full items-center no-wrap text-sm'):
-                            ui.label('🤖' if i['auto'] else '✋')
-                            ui.label(f'{zeit(i["at"])} · {i["sender"]}: {i["subject"]}').classes('col ellipsis')
-                            for tid in i['tickets']:
-                                ui.link(tid, f'/meldung/{tid}')
+            with ui.column().classes('melden posteingang w-full gap-0'):
+                titel('Posteingang HV', 'Emails, die die App keiner Meldung zuordnen konnte')
+                with ui.row().classes('tipp no-wrap items-start gap-3 q-mb-lg'):
+                    ui.label('☝️').classes('tipp-zeichen')
+                    ui.html('<b>Bitte ordne jede Email dem passenden Fall zu.</b> Hier landen Emails ohne erkennbare Ticketnummer, '
+                            'z. B. Antworten der Hausverwaltung. Erst dann steht die Antwort im Verlauf der Meldung und alle sehen den Stand. '
+                            'Gehört eine Email zu keinem Fall, klicke auf „Ignorieren“.', sanitize=False)
+                if not offen:
+                    with ui.column().classes('w-full items-center q-py-lg'):
+                        ui.label('📭').classes('text-h3')
+                        leer('Alles zugeordnet. Nichts zu tun.')
+                elif len(offen) > 1:
+                    ui.label(f'{len(offen)} Emails warten auf Zuordnung').classes('pe-zahl')
+                for nr, i in enumerate(offen, 1):
+                    email_karte(i, nr, len(offen), optionen, p)
+                if fertig:
+                    with ui.element('details').classes('gruppe q-mt-md'):
+                        with ui.element('summary'):
+                            ui.label('Schon zugeordnet')
+                            ui.label(str(len(fertig))).classes('count')
+                        ui.label('🤖 von der App zugeordnet · ✋ von Hand').classes('hint q-mb-xs')
+                        for i in fertig[:100]:
+                            with ui.row().classes('w-full items-center no-wrap text-sm'):
+                                ui.label('🤖' if i['auto'] else '✋')
+                                ui.label(f'{zeit(i["at"])} · {i["sender"]}: {i["subject"]}').classes('col ellipsis')
+                                for tid in i['tickets']:
+                                    ui.link(tid, f'/meldung/{tid}')
         inhalt()
         live(inhalt.refresh)
+
+
+def email_karte(i: dict, nr: int, von: int, optionen: dict[str, str], p: dict) -> None:
+    """Eine Email zum Zuordnen, aufgebaut wie die Seite „Neue Meldung“: links die Email, rechts die Frage nach dem Fall."""
+    erkannt = [x for x in store.ids_im_text(f'{i["subject"]}\n{i["body"]}') if x in optionen]
+    vorschlaege = [t for t in store.aehnliche_zu_text(i['subject'], i['body'], ausser=erkannt) if t['id'] in optionen]
+    with ui.column().classes('pe-email w-full gap-2 q-mb-lg'):
+        if von > 1:
+            ui.label(f'Email {nr} von {von}').classes('pe-nr')
+        with ui.element('div').classes('melde-raster'):
+            with abschnitt(1, 'Diese Email ist gekommen'):
+                ui.label(i['subject'] or '(ohne Betreff)').classes('pe-betreff')
+                ui.label(' · '.join(x for x in [i['sender'], zeit(i['at']), 'Hausverwaltung' if i['from_hv'] else '', i['reason']] if x)).classes('hint')
+                ui.label(store.ohne_zitat(i['body'])[:1200] or '(kein Text)').classes('pe-text')
+                if i['document_id']:
+                    ui.button('✉️ Ganze Email ansehen', on_click=lambda did=i['document_id']: dokument_dialog(did)).props('no-caps unelevated dense').classes('knopf q-px-md')
+            with abschnitt(2, 'Zu welchem Fall gehört sie?'):
+                wahl = ui.select(optionen, value=list(erkannt), label='Meldung suchen: Nummer oder Titel', multiple=True, with_input=True) \
+                    .props('outlined use-chips').classes('w-full')
+                if erkannt:
+                    ui.label(f'💡 In der Email steht die Nummer {", ".join(erkannt)}. Sie ist schon ausgewählt.').classes('hint')
+                if vorschlaege:
+                    ui.label('Passt vielleicht:').classes('feld-label')
+                    for t in vorschlaege:
+                        def dazu(_=None, tid=t['id'], w=wahl) -> None:
+                            w.set_value(list(dict.fromkeys([*(w.value or []), tid])))
+                        with ui.element('div').classes('pe-vorschlag').props('role=button tabindex=0').mark(f'vorschlag-{t["id"]}') \
+                                .on('click', dazu).on('keydown.enter', dazu):
+                            ui.label(store.raum_icon(t['room'])).classes('pe-v-icon')
+                            with ui.column().classes('gap-0 col min-w-0'):
+                                ui.label(t['title']).classes('pe-v-titel ellipsis')
+                                ui.label(f'{t["id"]} · {ort_text(t)} · {store.melder(t)["name"]}').classes('hint ellipsis')
+                            ui.label('＋').classes('pe-v-plus')
+                elif not erkannt:
+                    ui.label('Die App hat keinen passenden Fall gefunden. Bitte oben suchen.').classes('hint')
+
+                def uebernehmen(iid=i['id'], w=wahl) -> None:
+                    if not w.value:
+                        ui.notify('Bitte zuerst eine Meldung wählen.', type='warning')
+                        return
+                    store.posteingang_zuordnen(iid, w.value, p)
+                    ui.notify(f'Zugeordnet: {", ".join(w.value)}.', type='positive')
+
+                def ignorieren(iid=i['id']) -> None:
+                    store.get_db().x('UPDATE inbox SET processed=1 WHERE id=?', (iid,))
+                    store.bump()
+                    ui.notify('Ignoriert.')
+                with ui.row().classes('pe-knoepfe w-full items-center gap-3 q-mt-sm'):
+                    ui.button(on_click=uebernehmen).props('unelevated rounded no-caps color=primary size=lg').classes('pe-pille') \
+                        .bind_text_from(wahl, 'value', backward=lambda v: 'In Meldung übernehmen' if len(v or []) <= 1 else f'In {len(v)} Meldungen übernehmen')
+                    ui.button('Ignorieren', on_click=ignorieren).props('outline rounded no-caps color=primary').tooltip('Die Email gehört zu keinem Fall')
 
 
 def _warte_farbe(tage: int) -> str:
@@ -684,5 +734,95 @@ def versand(request: Request):
                     if r['status'] == 'fehler':
                         ui.button('Nochmal', on_click=lambda oid=r['id']: (store.get_db().x("UPDATE outbox SET status='offen', tries=0 WHERE id=?", (oid,)), store.bump())
                                   ).props('flat dense no-caps')
+        inhalt()
+        live(inhalt.refresh)
+
+
+# ---------- „Habe alles kontrolliert“: welche Haushalte noch nicht bestätigt haben ----------
+def _erreichbar(b: dict) -> str:
+    return ' und '.join(x for x in ['Matrix' if b.get('matrix') else '', 'Email' if b.get('email') else ''] if x)
+
+
+def erinnern_dialog(hs: list[dict], p: dict) -> None:
+    """Erinnerung an alle Bewohner*innen der gewählten Haushalte, über Matrix und Email (Text bearbeitbar)."""
+    leute = [b for h in hs for b in h['bewohner']]
+    ohne = [f'{b["name"]} (Top {h["top"]})' for h in hs for b in h['bewohner'] if not _erreichbar(b)]
+    leer_ = [h['label'] for h in hs if not h['bewohner']]
+    with ui.dialog() as dlg, ui.card().classes('q-pa-md gap-2').style('width: 640px; max-width: 100%'):
+        ui.label(f'{len(hs)} {"Haushalt" if len(hs) == 1 else "Haushalte"} erinnern').classes('text-h6')
+        ui.label(f'Geht an {len(leute)} {"Person" if len(leute) == 1 else "Personen"}, über Matrix und Email (je nachdem, was eingetragen ist).').classes('hint')
+        if ohne:
+            ui.label(f'⚠️ Ohne Matrix und Email, bekommen nichts: {", ".join(ohne)}').classes('hint text-negative')
+        if leer_:
+            ui.label(f'⚠️ Niemand eingetragen: {", ".join(leer_)}').classes('hint text-negative')
+        ui.label('Platzhalter: {Vorname}, {Top}').classes('text-xs text-muted')
+        betreff = ui.input('Betreff', value=texts.HAUSHALT_BETREFF).props('outlined dense').classes('w-full')
+        text = ui.textarea('Text', value=texts.haushalt_erinnerung()).props('outlined autogrow').classes('w-full')
+
+        def senden() -> None:
+            n = store.haushalte_erinnern([h['top'] for h in hs], betreff.value or texts.HAUSHALT_BETREFF, text.value, p)
+            ui.notify(f'{n} {"Erinnerung" if n == 1 else "Erinnerungen"} in den Versand gelegt.', type='positive')
+            dlg.close()
+        with ui.row().classes('q-mt-sm'):
+            ui.button('Erinnerung senden', icon='send', on_click=senden).props('unelevated rounded color=primary no-caps').set_enabled(bool(leute))
+            ui.button('Abbrechen', on_click=dlg.close).props('flat no-caps')
+    dlg.open()
+
+
+@ui.page('/hm/haushalte')
+def haushalte_seite(request: Request):
+    with seite(request, 'Haushalte', nur_hm=True) as p:
+        if not p:
+            return
+
+        @ui.refreshable
+        def inhalt():
+            hs = store.haushalte()
+            offen = [h for h in hs if not h['bestaetigt']]
+            fertig = [h for h in hs if h['bestaetigt']]
+            titel('Haushalte', 'Jeder Haushalt bestätigt einmal unter „Meine Meldungen“ mit „Habe alles kontrolliert“, dass seine Meldungen stimmen '
+                  'und nichts fehlt. Eine Person pro Top genügt.')
+            if not hs:
+                leer('Noch keine Haushalte bekannt. Sie kommen aus der Organisations-API (Tops) oder aus den Konten.')
+                return
+            with ui.element('div').classes('hh-stand'):
+                with ui.column().classes('gap-1 col'):
+                    ui.label(f'{len(fertig)} von {len(hs)} Haushalten haben bestätigt').classes('hh-stand-titel')
+                    with ui.element('div').classes('hh-balken'):
+                        ui.element('div').style(f'width: {round(100 * len(fertig) / len(hs))}%')
+                if offen:
+                    ui.button(f'Alle {len(offen)} erinnern', icon='notifications', on_click=lambda: erinnern_dialog(offen, p)
+                              ).props('unelevated rounded no-caps color=primary size=lg')
+            if offen:
+                ui.label(f'Noch nicht bestätigt ({len(offen)})').classes('hh-ueberschrift')
+                with ui.column().classes('w-full gap-2'):
+                    for h in offen:
+                        with ui.element('div').classes('hh-zeile'):
+                            ui.label(h['label']).classes('hh-top')
+                            with ui.column().classes('gap-0 col min-w-0'):
+                                if h['bewohner']:
+                                    ui.label(', '.join(f'{b["name"]}' + ('' if _erreichbar(b) else ' ⚠️') for b in h['bewohner'])).classes('hh-namen')
+                                else:
+                                    ui.label('Niemand eingetragen').classes('hh-namen text-muted')
+                                ui.label(' · '.join(x for x in [f'{h["meldungen"]} {"Meldung" if h["meldungen"] == 1 else "Meldungen"}',
+                                                                f'zuletzt erinnert am {datum(h["reminded_at"])}' if h['reminded_at'] else 'noch nicht erinnert'] if x)
+                                         ).classes('hint')
+                            ui.button('Erinnern', icon='notifications', on_click=lambda h=h: erinnern_dialog([h], p)
+                                      ).props('outline rounded no-caps color=primary dense').classes('q-px-md')
+            else:
+                with ui.column().classes('w-full items-center q-py-lg'):
+                    ui.label('🎉').classes('text-h3')
+                    leer('Alle Haushalte haben bestätigt.')
+            if fertig:
+                with ui.element('details').classes('gruppe q-mt-md'):
+                    with ui.element('summary'):
+                        ui.label('Bestätigt')
+                        ui.label(str(len(fertig))).classes('count')
+                    for h in fertig:
+                        wer = store.person(h['confirmed_by']) if h['confirmed_by'] else None
+                        with ui.row().classes('w-full items-center no-wrap text-sm q-py-xs'):
+                            ui.label('✅')
+                            ui.label(h['label']).classes('text-weight-bold')
+                            ui.label(f'{"von " + wer["name"] + " " if wer else ""}am {datum(h["confirmed_at"])}').classes('col ellipsis')
         inhalt()
         live(inhalt.refresh)
