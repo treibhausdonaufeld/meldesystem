@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from typing import Callable
 
 from fastapi import Request
+from fastapi.responses import RedirectResponse
 from nicegui import ui
 
 from .. import store
@@ -343,26 +344,51 @@ def neue_meldung(request: Request):
                 ui.button('Meldung absenden', icon='send', on_click=absenden).props('unelevated rounded color=primary no-caps size=lg').classes('absende-knopf')
 
 
-@ui.page('/bereich')
-def mein_bereich(request: Request):
-    with seite(request, 'Mein Bereich') as p:
+@ui.page('/teams')
+def meine_teams(request: Request):
+    """Meldungen an meine Teams (Wunsch Christian 20.12.2026, ersetzt „Mein Bereich“): je Team die offenen Meldungen aus seinen
+    Räumen, darunter zum Aufklappen die abgeschlossenen. Ansprechpersonen sehen bei ihrem Team einen Hinweis."""
+    with seite(request, 'Meldungen an meine Teams') as p:
         if not p:
             return
-        gruppen = store.kontakt_gruppen(p['id'])
-        if not gruppen:
-            titel('Mein Bereich')
-            leer('Du bist für keinen Raum als Ansprechperson eingetragen.')
-            return
-        titel('Mein Bereich', f'Du bist Ansprechperson für {", ".join(gruppen)}. Hausverwaltung und Firmen melden sich bei Dir wegen Terminen.')
-        with ui.row().classes('gap-2 q-mb-md'):
-            for r in store.raeume_von(p['id']):
-                ui.label(f'{store.raum_icon(r)} {r}').classes('chip')
 
         @ui.refreshable
         def inhalt():
-            ts = store.meldungen_im_bereich(p)
-            if not ts:
-                leer('Zurzeit gibt es keine Meldungen für Deine Räume.')
-            tickets(sorted(ts, key=lambda t: (t['status'] == 'erledigt', t['urgency'], -t['created'])))
+            teams = store.meldungen_an_teams(p)
+            titel('Meldungen an meine Teams', 'Meldungen aus den Räumen, für die Deine Teams zuständig sind.')
+            if not teams:
+                leer('Du bist in keinem Team, dem ein Raum zugeordnet ist.')
+                return
+            ansprech = set(store.kontakt_gruppen(p['id']))
+            sortiert = lambda ts: sorted(ts, key=lambda t: (t['urgency'], -t['created']))  # noqa: E731
+            for gruppe, raeume, ts in teams:
+                offen = [t for t in ts if t['status'] != 'erledigt']
+                fertig = sorted([t for t in ts if t['status'] == 'erledigt'], key=lambda t: -(t.get('closed_at') or t['updated'] or 0))
+                with ui.element('section').classes('team w-full').mark(f'team-{gruppe}'):
+                    with ui.row().classes('team-kopf items-center gap-2'):
+                        ui.label(gruppe).classes('team-name')
+                        if offen:
+                            ui.label(str(len(offen))).classes('count')
+                    with ui.row().classes('gap-2'):
+                        for r in raeume:
+                            ui.label(f'{store.raum_icon(r)} {r}').classes('chip')
+                    if gruppe in ansprech:
+                        ui.label('Du bist Ansprechperson: Hausverwaltung und Firmen melden sich bei Dir wegen Terminen.').classes('hint')
+                    if offen:
+                        tickets(sortiert(offen))
+                    else:
+                        ui.label('Keine offenen Meldungen.').classes('hint team-leer')
+                    if fertig:
+                        with ui.element('details').classes('gruppe'):
+                            with ui.element('summary'):
+                                ui.label('Abgeschlossen')
+                                ui.label(str(len(fertig))).classes('count')
+                            tickets(fertig)
         inhalt()
         live(inhalt.refresh)
+
+
+@ui.page('/bereich')
+def mein_bereich():
+    """Alte Adresse von „Mein Bereich“ (Links in Nachrichten)."""
+    return RedirectResponse('/teams')

@@ -42,7 +42,7 @@ def _modus(pfad: str, hm: bool) -> str:
         return app.storage.user.get('modus', 'meine')
     if pfad.startswith('/hm'):
         modus = 'hm'
-    elif pfad in ('/meine', '/neu', '/bereich'):
+    elif pfad in ('/meine', '/neu', '/bereich', '/teams'):
         modus = 'meine'
     else:
         modus = app.storage.user.get('modus', 'hm')
@@ -171,8 +171,9 @@ def seite(request: Request, titel: str, nur_hm: bool = False, ohne_nav: bool = F
                 eigene = [t for t in store.meldungen_von(p) if t['status'] != 'erledigt']
                 _nav('/meine', '🗂️', 'Meine Meldungen', pfad, len(eigene) or len(store.faellige_nachfragen(p)), alarm=bool(store.faellige_nachfragen(p)),
                      pille=True)
-                if store.kontakt_gruppen(p['id']):
-                    _nav('/bereich', '🏠', 'Mein Bereich', pfad)
+                if store.teams_mit_raeumen(p['id']):  # ersetzt „Mein Bereich“ (Wunsch Christian 20.12.2026)
+                    team_offen = {t['id'] for _, _, ts in store.meldungen_an_teams(p) for t in ts if t['status'] != 'erledigt'}
+                    _nav('/teams', '👥', 'Meldungen an meine Teams', pfad, len(team_offen), pille=True)
             if settings.dev_mode:
                 _personenwahl(p)
         with ui.element('main').classes('inhalt').on('click', js_handler="() => document.querySelector('.rahmen').classList.remove('nav-offen')"):

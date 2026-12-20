@@ -403,7 +403,38 @@ def zustaendig(t: dict, pid: str) -> bool:
 
 
 def sichtbar(t: dict, p: dict) -> bool:
-    return ist_hm(p) or gehoert_zu(t, p['id']) or wohnt_mit(t, p) or zustaendig(t, p['id']) or ist_zusatz(t, p['id']) or ist_ansprech_person(t, p['id'])
+    return (ist_hm(p) or gehoert_zu(t, p['id']) or wohnt_mit(t, p) or zustaendig(t, p['id']) or ist_zusatz(t, p['id'])
+            or ist_ansprech_person(t, p['id']) or im_team(t, p['id']))
+
+
+# ---------- Meldungen an meine Teams (Wunsch Christian 20.12.2026) ----------
+def team_namen(pid: str) -> list[str]:
+    """Alle Teams einer Person: Mitgliedschaften aus der Organisations-API und Gruppen, für die sie Ansprechperson ist."""
+    return sorted({g['name'] for g in gruppen_von(pid)} | set(kontakt_gruppen(pid)), key=str.casefold)
+
+
+def team_raeume(gruppe: str) -> list[str]:
+    return [r['room'] for r in get_db().q('SELECT DISTINCT room FROM room_groups WHERE group_name=? ORDER BY room', (gruppe,))]
+
+
+def teams_mit_raeumen(pid: str) -> list[str]:
+    """Nur Teams, denen ein Raum zugeordnet ist, haben Meldungen."""
+    return [g for g in team_namen(pid) if team_raeume(g)]
+
+
+def im_team(t: dict, pid: str) -> bool:
+    """Die Meldung betrifft einen Raum, für den ein Team der Person zuständig ist: alle Teammitglieder dürfen sie sehen."""
+    return bool(set(raum_gruppen(t['room'])) & set(team_namen(pid)))
+
+
+def meldungen_an_teams(p: dict) -> list[tuple[str, list[str], list[dict]]]:
+    """Je Team: Name, Räume und Meldungen aus diesen Räumen. Gehört ein Raum mehreren Teams, steht die Meldung bei jedem."""
+    alle = meldungen()
+    aus = []
+    for g in teams_mit_raeumen(p['id']):
+        r = team_raeume(g)
+        aus.append((g, r, [t for t in alle if t['room'] in r]))
+    return aus
 
 
 def meldungen_von(p: dict) -> list[dict]:
