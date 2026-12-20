@@ -8,6 +8,7 @@ from nicegui import ui
 from .. import store
 from ..config import settings
 from ..domain import DRINGLICHKEIT, KONTAKT, NUR_MELDEN, NUR_MELDEN_TEXT, STATUS, datum, kb
+from .abgleich import melden_mit_abgleich
 from .layout import abschluss_bestaetigen, dringlichkeit_chip, gw_chip, konfetti, leer, live, pill, seite, stand_chip, titel
 
 
@@ -82,7 +83,37 @@ def nachfrage_karte(t: dict, p: dict) -> None:
                       ).props('unelevated no-caps').classes('knopf')
 
 
-@ui.page('/')
+def kontrolle_karte(p: dict, nach, hat_meldungen: bool = True) -> None:
+    """„Habe alles kontrolliert“: Jeder Haushalt bestätigt einmal, dass seine Meldungen stimmen und nichts fehlt.
+    Es zählt eine Bestätigung pro Top; danach verschwindet die Karte für alle im Haushalt."""
+    top = store.haushalt_von(p)
+    if not top or store.haushalt_bestaetigt(top):
+        return
+
+    def bestaetigen() -> None:
+        with ui.dialog() as d, ui.card().classes('bestaetigen-fenster items-center'):
+            ui.label('Bist Du sicher?').classes('bf-titel')
+            ui.label(f'Damit bestätigst Du für Top {top}, dass alle Meldungen stimmen und nichts fehlt.' if hat_meldungen
+                     else f'Damit bestätigst Du für Top {top}, dass bei Euch nichts zu melden ist.').classes('bf-text')
+
+            def ja() -> None:
+                store.haushalt_bestaetigen(p)
+                d.close()
+                konfetti()
+                ui.notify(f'Danke! Top {top} ist bestätigt.', type='positive')
+                nach()
+            with ui.row().classes('gap-3 justify-center q-mt-md'):
+                ui.button('Ja', on_click=ja).props('unelevated rounded no-caps color=positive size=lg').classes('pille-ja')
+                ui.button('Abbrechen', on_click=d.close).props('unelevated rounded no-caps size=lg').classes('knopf')
+        d.open()
+    with ui.element('div').classes('kontrolle-karte'):
+        ui.label(f'Stimmt alles? Fehlt nichts? Bitte schau die Meldungen von Top {top} oben durch und bestätige es dann einmal für Euren Haushalt.'
+                 if hat_meldungen else f'Ist in Top {top} nichts kaputt oder fehlt eine Meldung? Wenn alles passt, bestätige es bitte einmal für Euren Haushalt.'
+                 ).classes('kk-text')
+        ui.button('✓ Habe alles kontrolliert', on_click=bestaetigen).props('unelevated rounded no-caps color=positive size=lg').classes('kontrolle-pille')
+
+
+@ui.page('/meine')
 def meine_meldungen(request: Request):
     with seite(request, 'Meine Meldungen') as p:
         if not p:
@@ -105,6 +136,7 @@ def meine_meldungen(request: Request):
                     leer('Du hast noch nichts gemeldet.')
                     ui.button('+ Neue Meldung', on_click=lambda: ui.navigate.to('/neu')).props('unelevated color=primary no-caps size=lg')
             tickets(offen)
+            kontrolle_karte(p, inhalt.refresh, bool(ts))
             if fertig:
                 with ui.element('details').classes('gruppe q-mt-md'):
                     with ui.element('summary'):
@@ -226,7 +258,7 @@ def neue_meldung(request: Request):
             return
         dateien: list[tuple[bytes, str, str]] = []
         with ui.column().classes('melden w-full gap-0'):
-            ui.button('← Zurück zur Übersicht', on_click=lambda: ui.navigate.to('/')).props('no-caps unelevated dense').classes('knopf q-px-md q-mb-md no-print')
+            ui.button('← Zurück zur Startseite', on_click=lambda: ui.navigate.to('/')).props('no-caps unelevated dense').classes('knopf q-px-md q-mb-md no-print')
             titel('Neue Meldung', 'Schaden oder Störung an die Hausmeisterei melden')
             with ui.row().classes('tipp no-wrap items-start gap-3 q-mb-lg'):
                 ui.label('☝️').classes('tipp-zeichen')
@@ -282,21 +314,27 @@ def neue_meldung(request: Request):
                         kontakt = kontakt_wahl(['matrix', 'email'] if p.get('matrix') else ['email'], ort)
                         zusatz = zusatz_auswahl(p['id'], [])
 
-            def absenden():
+            async def absenden():
                 if not (titel_feld.value or '').strip():
                     titel_feld.props('error error-message="Bitte kurz beschreiben, was los ist."')
                     return
                 if not kontakt['v']:
                     ui.notify('Bitte mindestens einen Kontaktweg wählen.', type='warning')
                     return
-                try:
-                    t = store.meldung_anlegen(p, titel_feld.value, text.value, ort.value or 'Sonstiges', dring['v'], kontakt['v'], dateien,
-                                              top=(top.value or '') if store.ist_top_ort(ort.value or '') else '', zusatz=zusatz.value or [])
-                except ValueError as fehler:
-                    ui.notify(str(fehler), type='negative')
-                    return
-                ui.notify(f'Danke! Deine Meldung hat die Nummer {t["id"]}.', type='positive')
-                ui.navigate.to(f'/meldung/{t["id"]}')
+                wo = ort.value or 'Sonstiges'
+                welches_top = str(top.value or '') if store.ist_top_ort(wo) else ''
+
+                def anlegen() -> dict | None:
+                    try:
+                        t = store.meldung_anlegen(p, titel_feld.value, text.value, wo, dring['v'], kontakt['v'], dateien,
+                                                  top=welches_top, zusatz=zusatz.value or [])
+                    except ValueError as fehler:
+                        ui.notify(str(fehler), type='negative')
+                        return None
+                    ui.notify(f'Deine Meldung hat die Nummer {t["id"]}.', type='positive')
+                    return t
+                # vorher nachsehen, ob derselbe Schaden schon gemeldet ist (Fenster mit Rückfrage)
+                await melden_mit_abgleich(p, titel_feld.value, text.value or '', wo, welches_top, anlegen)
             with ui.row().classes('absende-leiste w-full items-center justify-end q-mt-lg'):
                 ui.label('Die Hausmeisterei sieht Deine Meldung sofort.').classes('hint')
                 ui.button('Meldung absenden', icon='send', on_click=absenden).props('unelevated rounded color=primary no-caps size=lg').classes('absende-knopf')

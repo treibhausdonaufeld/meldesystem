@@ -19,9 +19,9 @@ class Weiterleitung(Exception):
 
 
 def _nav(ziel: str, emoji: str, text: str, pfad: str, zahl: int = 0, alarm: bool = False, neu: int = 0, wieder: int = 0,
-         einheit: str = '') -> None:
+         einheit: str = '', pille: bool = False) -> None:
     aktiv = pfad == ziel or (ziel != '/' and pfad.startswith(ziel + '/') and ziel != '/hm')
-    with ui.link(target=ziel).classes('nav-item' + (' on' if aktiv else '')):
+    with ui.link(target=ziel).classes('nav-item' + (' nav-pille' if pille else '') + (' on' if aktiv else '')):
         ui.label(emoji)
         ui.label(text).classes('nav-text')
         if neu or wieder:  # neue und wieder geöffnete Meldungen zuerst (untereinander), die Gesamtzahl steht auf der Seite
@@ -38,9 +38,11 @@ def _modus(pfad: str, hm: bool) -> str:
     """Hausmeisterei-Ansicht oder „Meine Meldungen“: nach der Seite, bei einer Meldung wie zuletzt."""
     if not hm:
         return 'meine'
+    if pfad == '/':  # Willkommensseite: ändert nichts an der zuletzt gewählten Ansicht
+        return app.storage.user.get('modus', 'meine')
     if pfad.startswith('/hm'):
         modus = 'hm'
-    elif pfad in ('/', '/neu', '/bereich'):
+    elif pfad in ('/meine', '/neu', '/bereich'):
         modus = 'meine'
     else:
         modus = app.storage.user.get('modus', 'hm')
@@ -109,9 +111,23 @@ def _push_karte(p: dict) -> None:
         hinweis()
 
 
+def _haushalte_box(pfad: str) -> None:
+    """Wie viele Haushalte „Habe alles kontrolliert“ noch nicht bestätigt haben; ein Klick öffnet die Liste mit Erinnerung."""
+    offen, alle = store.haushalte_stand()
+    if not alle:
+        return
+    with ui.link(target='/hm/haushalte').classes('haushalt-box' + (' fertig' if not offen else '') + (' on' if pfad == '/hm/haushalte' else '')):
+        if offen:
+            ui.label(str(offen)).classes('hb-zahl')
+            ui.label(f'{"Haushalt hat" if offen == 1 else "Haushalte haben"} noch nicht bestätigt, dass alles stimmt').classes('hb-text')
+        else:
+            ui.label('✓').classes('hb-zahl')
+            ui.label(f'Alle {alle} Haushalte haben bestätigt, dass alles stimmt').classes('hb-text')
+
+
 @contextmanager
-def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
-    """with seite(request, 'Titel') as p: ... – Kopf, Navigation und Prüfung der Rechte."""
+def seite(request: Request, titel: str, nur_hm: bool = False, ohne_nav: bool = False) -> Iterator[dict]:
+    """with seite(request, 'Titel') as p: ... – Kopf, Navigation und Prüfung der Rechte. ohne_nav: ohne linke Spalte (Willkommensseite)."""
     p = aktuelle_person(request)
     if not p:
         ui.navigate.to(f'/auth/login?weiter={request.url.path}')
@@ -122,19 +138,20 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
     modus = _modus(pfad, hm)
     ui.page_title(f'{titel} · Meldesystem Treibhaus Donaufeld')
     with ui.header().classes('kopf items-center q-px-md gap-3 no-print'):
-        ui.button(icon='menu', on_click=lambda: ui.run_javascript("document.querySelector('.rahmen').classList.toggle('nav-offen')")
-                  ).props('flat round dense color=white').classes('lt-md').props('aria-label="Menü"')
+        if not ohne_nav:
+            ui.button(icon='menu', on_click=lambda: ui.run_javascript("document.querySelector('.rahmen').classList.toggle('nav-offen')")
+                      ).props('flat round dense color=white').classes('lt-md').props('aria-label="Menü"')
         theme.logo(kopf=True)
         ui.label('Meldesystem').classes('titel-kopf gt-xs')
         ui.space()
         if settings.auth_enabled:
             ui.button(icon='logout', on_click=lambda: ui.navigate.to('/auth/logout')).props('flat round dense color=white aria-label="Abmelden"').tooltip('Abmelden')
         ui.label(initialen(p['name'])).classes('avatar').tooltip(p['name'] + (f' · Top {p["top"]}' if p.get('top') else ''))
-    with ui.element('div').classes('rahmen'):
-        with ui.element('aside').classes('nc-nav'):
+    with ui.element('div').classes('rahmen' + (' ohne-nav' if ohne_nav else '')):
+        with ui.element('aside').classes('nc-nav' + (' hidden' if ohne_nav else '')):
             if hm:
                 with ui.element('div').classes('modus'):
-                    ui.link('Meine Meldungen', '/').classes('on' if modus == 'meine' else '')
+                    ui.link('Meine Meldungen', '/meine').classes('on' if modus == 'meine' else '')
                     ui.link('Hausmeisterei', '/hm').classes('on' if modus == 'hm' else '')
             if modus == 'hm':
                 db = store.get_db()
@@ -147,11 +164,13 @@ def seite(request: Request, titel: str, nur_hm: bool = False) -> Iterator[dict]:
                 _nav('/hm/gewerke', '🧑‍🔧', 'Gewerke bündeln', pfad)
                 _nav('/hm/raeume', '🏘️', 'Räume & Zuständigkeit', pfad)
                 _nav('/hm/versand', '📤', 'Versand', pfad)
+                _haushalte_box(pfad)
                 _push_karte(p)
-            else:
+            elif not ohne_nav:
                 ui.link('+ Neue Meldung', '/neu').classes('neu-knopf')
                 eigene = [t for t in store.meldungen_von(p) if t['status'] != 'erledigt']
-                _nav('/', '🗂️', 'Meine Meldungen', pfad, len(eigene) or len(store.faellige_nachfragen(p)), alarm=bool(store.faellige_nachfragen(p)))
+                _nav('/meine', '🗂️', 'Meine Meldungen', pfad, len(eigene) or len(store.faellige_nachfragen(p)), alarm=bool(store.faellige_nachfragen(p)),
+                     pille=True)
                 if store.kontakt_gruppen(p['id']):
                     _nav('/bereich', '🏠', 'Mein Bereich', pfad)
             if settings.dev_mode:

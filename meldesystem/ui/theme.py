@@ -154,12 +154,13 @@ h1.seitentitel {{ font-size: 28px; line-height: 1.15; margin: 0 0 4px; font-weig
 .d1-rand {{ --rand: var(--d1); }} .d2-rand {{ --rand: var(--d2); }} .d3-rand {{ --rand: var(--d3); }} .ok-rand {{ --rand: var(--ok); }}
 
 /* ---------- Kacheln, Mappe, Pillenleisten ---------- */
-.kacheln {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; width: 100%; }}
+.kacheln {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; width: 100%; }}
 .kachel {{ position: relative; text-align: left; border: 2px solid var(--line); background: var(--surface); border-radius: 16px; padding: 14px 16px; cursor: pointer;
   display: grid; gap: 2px; box-shadow: var(--shadow); transition: transform .15s, box-shadow .15s, background .2s; }}
 .kachel:hover {{ transform: translateY(-2px); box-shadow: var(--shadow-up); }}
 .kachel-icon {{ font-size: 21px; }} .kachel-zahl {{ font-size: 28px; font-weight: 800; line-height: 1.1; }} .kachel-text {{ color: var(--muted); }}
-.kachel.f-offen, .mappe.f-offen {{ --akzent: var(--primary); }} .kachel.f-neu, .mappe.f-neu {{ --akzent: var(--d3); }}
+.kachel.f-offen, .mappe.f-offen {{ --akzent: var(--primary); }} .kachel.f-neu, .mappe.f-neu {{ --akzent: var(--neu); }}
+.kachel.f-neu {{ border-color: color-mix(in srgb, var(--neu) 45%, var(--line)); }} .kachel.f-neu .kachel-zahl {{ color: var(--neu); }}
 .kachel.f-gemeldet, .mappe.f-gemeldet {{ --akzent: var(--d2); }} .kachel.f-erledigt, .mappe.f-erledigt {{ --akzent: var(--ok); }}
 .mappe.f-suche, .mappe.f-alle {{ --akzent: var(--muted); }}
 .kachel.on {{ border-color: var(--akzent); background: color-mix(in srgb, var(--akzent) 14%, var(--surface)); box-shadow: 0 0 0 1px var(--akzent), var(--shadow-up); }}
@@ -438,6 +439,121 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 .zweispaltig {{ display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 20px; align-items: start; }}
 @media (max-width: 1100px) {{ .zweispaltig {{ grid-template-columns: minmax(0, 1fr); }} }}
 .min-w-0 {{ min-width: 0; }}
+
+/* ---------- Wünsche Christian 19.12.2026: Willkommensseite, Abgleich, Kontrolle, Haushalte, Posteingang ---------- */
+.rahmen.ohne-nav {{ grid-template-columns: minmax(0, 1fr); background: var(--bg); }}
+.nav-item.nav-pille {{ border: 2px solid var(--primary); font-weight: 700; margin: 2px 0; }}
+.nav-item.nav-pille.on {{ background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow); }}
+.nav-item.nav-pille.on .count {{ background: var(--on-primary); color: var(--primary); }}
+.haushalt-box {{ display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 16px; text-decoration: none;
+  background: color-mix(in srgb, var(--d2) 16%, var(--surface)); border: 2px solid var(--d2); color: var(--ink); transition: transform .12s, box-shadow .15s; }}
+.haushalt-box:hover {{ transform: translateY(-1px); box-shadow: var(--shadow-up); }}
+.haushalt-box.on {{ box-shadow: 0 0 0 2px var(--d2), var(--shadow-up); }}
+.haushalt-box.fertig {{ background: var(--ok-bg); border-color: var(--ok); }}
+.haushalt-box .hb-zahl {{ font-size: 30px; font-weight: 800; line-height: 1; color: var(--d2-tx); min-width: 34px; text-align: center; }}
+.haushalt-box.fertig .hb-zahl {{ color: var(--ok-tx); }}
+.haushalt-box .hb-text {{ font-size: 14.5px; font-weight: 700; line-height: 1.3; }}
+
+.willkommen {{ max-width: 1100px; margin: 0 auto; padding-top: 18px; gap: 0; container-type: inline-size; }}
+/* Überschrift groß und in einer Zeile: Schriftgröße wächst mit der Breite des Inhalts (Wunsch Christian 19.12.2026) */
+.wk-kopf {{ gap: 2.5cqi; margin-bottom: clamp(22px, 4cqi, 40px); width: 100%; justify-content: space-between; }}
+.wk-titel {{ margin: 0; font-weight: 800; font-size: clamp(22px, 3.45cqi, 46px); line-height: 1.12; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap; }}
+.wk-symbol {{ flex: none; width: clamp(60px, 10cqi, 108px); height: clamp(60px, 10cqi, 108px); border-radius: 50%; display: grid; place-items: center;
+  background: var(--wall); color: #fff; box-shadow: var(--shadow-up); }}
+@container (max-width: 680px) {{ .wk-titel {{ white-space: normal; font-size: 26px; }} .wk-kopf {{ gap: 14px; }} }}
+.wk-symbol svg {{ width: 62%; height: 62%; }}
+.wk-pillen {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; margin-bottom: 40px; }}
+@container (max-width: 600px) {{ .wk-pillen {{ grid-template-columns: 1fr; }} }}
+.wk-pille {{ display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 76px; padding: 14px 28px; border-radius: 100px;
+  text-decoration: none; font-size: clamp(18px, 2vw, 22px); font-weight: 800; color: var(--primary); background: var(--surface);
+  border: 2px solid var(--primary); box-shadow: var(--shadow); transition: transform .14s, box-shadow .18s, filter .15s; }}
+.wk-pille:hover {{ transform: translateY(-2px); box-shadow: var(--shadow-up); }}
+.wk-pille.primaer {{ background: var(--primary); color: var(--on-primary); border-color: var(--primary); }}
+.wk-pille.primaer:hover {{ filter: brightness(1.08); }}
+.wk-pille.hm {{ grid-column: 1 / -1; min-height: 58px; font-size: 18px; border-style: dashed; }}
+.wk-pille-zeichen {{ font-size: 1.15em; line-height: 1; }}
+.wk-liste {{ background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px 20px 20px; box-shadow: var(--shadow); }}
+.wk-liste-titel {{ font-size: 21px; font-weight: 800; letter-spacing: -0.01em; }}
+.wk-liste .hint {{ font-size: 15.5px; }}
+@media (max-width: 640px) {{ .wk-kopf {{ flex-direction: row; }} .wk-pille {{ min-height: 64px; }} .wk-liste {{ padding: 14px; }} }}
+
+.fall-zeile {{ display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-radius: 14px; background: var(--surface);
+  border: 1px solid var(--line); border-left: 5px solid var(--rand); cursor: pointer; transition: transform .12s, box-shadow .15s, border-color .15s; }}
+.fall-zeile:hover, .fall-zeile:focus-visible {{ transform: translateY(-1px); box-shadow: var(--shadow-up); border-color: var(--line-strong); outline: none; }}
+.fall-titel {{ font-size: 19px; font-weight: 800; line-height: 1.25; }}
+.fall-text {{ white-space: pre-wrap; font-size: 16px; line-height: 1.5; padding: 12px 14px; border-radius: 14px; width: 100%;
+  background: color-mix(in srgb, var(--primary) 9%, var(--soft)); border-left: 5px solid var(--primary); }}
+.q-dialog .q-card.fall-dialog {{ width: 620px; max-width: 100%; padding: 22px; border-radius: 20px; }}
+@media (max-width: 640px) {{ .fall-zeile {{ flex-wrap: wrap; row-gap: 6px; padding: 10px 12px; }} .fall-zeile .ticket-icon {{ width: 38px; height: 38px; font-size: 20px; border-radius: 11px; }}
+  .fall-zeile .ticket-pills, .pruef-fenster .fall-zeile .ticket-pills {{ max-width: none; width: 100%; justify-content: flex-start; padding-left: 0; }}
+  .q-dialog .q-card.fall-dialog {{ padding: 16px; }} }}
+
+.q-dialog .q-card.pruef-fenster {{ width: 600px; max-width: calc(100vw - 24px); padding: 30px 28px 26px; border-radius: 24px; align-items: center; gap: 0;
+  box-shadow: 0 24px 60px rgba(0,0,0,.28); }}
+.pf-zeichen {{ width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 14px; background: var(--surface-2);
+  transition: background .35s, transform .35s; }}
+.pf-punkte {{ width: 26px; height: 26px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  border-top-color: var(--primary); animation: pf-dreh .9s linear infinite; }}
+@keyframes pf-dreh {{ to {{ transform: rotate(360deg); }} }}
+.pf-zeichen.frage {{ background: color-mix(in srgb, var(--d2) 22%, var(--surface)); }}
+.pf-zeichen.frage .pf-punkte {{ animation: none; border: 0; width: auto; height: auto; }}
+.pf-zeichen.frage .pf-punkte::before {{ content: '?'; font-size: 30px; font-weight: 800; color: var(--d2-tx); }}
+.pf-zeichen.fertig {{ background: var(--ok-bg); transform: scale(1.06); }}
+.pf-zeichen.fertig .pf-punkte {{ animation: none; border: 0; width: auto; height: auto; }}
+.pf-zeichen.fertig .pf-punkte::before {{ content: '✓'; font-size: 30px; font-weight: 800; color: var(--ok-tx); }}
+.pf-text {{ text-align: center; font-size: 21px; font-weight: 700; line-height: 1.35; max-width: 480px; transition: opacity .25s ease, transform .25s ease; }}
+.pf-hinweis {{ text-align: center; margin-top: 6px; font-size: 15.5px; transition: opacity .25s ease, transform .25s ease; }}
+.pf-text.weg, .pf-hinweis.weg {{ opacity: 0; transform: translateY(-6px); }}
+.pruef-fenster .klappe {{ margin-top: 16px; transition: grid-template-rows .5s cubic-bezier(.2,.8,.2,1), opacity .4s ease; }}
+.pruef-fenster .klappe.offen .klappe-innen {{ padding: 4px 6px 10px; }}
+/* im Fenster: Pillen unter den Titel, damit der Titel Platz hat */
+.pruef-fenster .fall-zeile {{ flex-wrap: wrap; row-gap: 6px; }}
+.pruef-fenster .fall-zeile .ticket-pills {{ max-width: none; width: 100%; justify-content: flex-start; padding-left: 66px; }}
+.pf-faelle .fall-zeile, .pf-detail .fall {{ animation: pf-rein .4s ease both; }}
+.pf-faelle .fall-zeile:nth-child(2) {{ animation-delay: .07s; }} .pf-faelle .fall-zeile:nth-child(3) {{ animation-delay: .14s; }}
+@keyframes pf-rein {{ from {{ opacity: 0; transform: translateY(8px); }} to {{ opacity: 1; transform: none; }} }}
+.q-btn.pf-zurueck {{ align-self: flex-start; font-size: 16px; padding: 4px 18px; border: 2px solid var(--primary) !important; }}
+.pf-knoepfe {{ gap: 12px; margin-top: 18px; }}
+.q-btn.pf-pille {{ font-weight: 800; padding: 6px 24px; }}
+@media (max-width: 640px) {{ .pf-knoepfe {{ flex-direction: column; }} .q-btn.pf-pille {{ width: 100%; }} .q-dialog .q-card.pruef-fenster {{ padding: 24px 16px 18px; }} }}
+@media (prefers-reduced-motion: reduce) {{ .pf-punkte {{ animation-duration: 2.5s; }} .pf-text, .pf-hinweis, .pf-zeichen {{ transition: none; }}
+  .pf-faelle .fall-zeile, .pf-detail .fall {{ animation: none; }} }}
+
+.kontrolle-karte {{ display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 18px; padding: 16px 18px; border-radius: 18px; width: 100%;
+  background: var(--ok-bg); border: 2px dashed var(--ok); }}
+.kk-text {{ flex: 1 1 320px; font-size: 16.5px; line-height: 1.45; font-weight: 600; }}
+.q-btn.kontrolle-pille {{ font-weight: 800; font-size: 18px; padding: 8px 30px; }}
+.q-dialog .q-card.bestaetigen-fenster {{ width: 440px; max-width: 100%; padding: 28px; border-radius: 22px; text-align: center; }}
+.bf-titel {{ font-size: 26px; font-weight: 800; }}
+.bf-text {{ font-size: 16.5px; margin-top: 8px; line-height: 1.45; }}
+.q-btn.pille-ja {{ font-weight: 800; padding: 6px 34px; }}
+
+.erfolg-banner.klickbar {{ cursor: pointer; transition: transform .12s, box-shadow .15s, filter .15s; }}
+.erfolg-banner.klickbar:hover, .erfolg-banner.klickbar:focus-visible {{ transform: translateY(-1px); box-shadow: var(--shadow-up); filter: brightness(1.06); outline: none; }}
+.abgeschlossen-von {{ text-align: right; }}
+
+.posteingang .melde-raster {{ align-items: stretch; }}
+.pe-zahl {{ font-size: 18px; font-weight: 800; margin-bottom: 12px; }}
+.pe-nr {{ font-weight: 800; color: var(--muted); font-size: 14.5px; text-transform: uppercase; letter-spacing: .04em; }}
+.pe-betreff {{ font-size: 18.5px; font-weight: 800; line-height: 1.3; }}
+.pe-text {{ white-space: pre-wrap; font-size: 15.5px; line-height: 1.5; padding: 12px 14px; border-radius: 14px; background: var(--soft);
+  border: 1px solid var(--line); max-height: 320px; overflow-y: auto; width: 100%; }}
+.pe-vorschlag {{ display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--surface); cursor: pointer; transition: border-color .15s, background .15s; }}
+.pe-vorschlag:hover, .pe-vorschlag:focus-visible {{ border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, var(--surface)); outline: none; }}
+.pe-v-icon {{ font-size: 20px; }} .pe-v-titel {{ font-weight: 700; }} .pe-v-plus {{ font-size: 20px; font-weight: 800; color: var(--primary); }}
+.q-btn.pe-pille {{ font-weight: 800; padding: 6px 26px; }}
+
+.hh-stand {{ display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 16px 18px; border-radius: 18px; background: var(--surface);
+  border: 1px solid var(--line); box-shadow: var(--shadow); margin: 8px 0 20px; width: 100%; }}
+.hh-stand-titel {{ font-size: 19px; font-weight: 800; }}
+.hh-balken {{ height: 12px; border-radius: 100px; background: var(--neutral-bg); overflow: hidden; width: 100%; max-width: 520px; }}
+.hh-balken > div {{ height: 100%; border-radius: 100px; background: var(--ok); transition: width .5s ease; }}
+.hh-ueberschrift {{ font-size: 19px; font-weight: 800; margin-bottom: 8px; }}
+.hh-zeile {{ display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 14px; border-radius: 14px; background: var(--surface);
+  border: 1px solid var(--line); border-left: 5px solid var(--d2); }}
+.hh-top {{ font-weight: 800; font-size: 17px; min-width: 76px; }}
+.hh-namen {{ font-weight: 600; }}
 
 /* Quasars !important-Farben liegen in einer Kaskaden-Ebene; nur aus der Ebene „overrides“ lassen sie sich überschreiben */
 @layer overrides {{

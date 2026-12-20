@@ -14,7 +14,7 @@ from . import api, auth, beispiele, mailer, matrix, org, store, worker  # noqa: 
 from .config import settings
 from .db import get_db
 from .migrations import stand
-from .ui import hm, meldung, mieter, theme  # noqa: F401  (registriert die Seiten)
+from .ui import hm, meldung, mieter, theme, willkommen  # noqa: F401  (registriert die Seiten)
 
 logging.basicConfig(level=os.environ.get('LOG_LEVEL', 'INFO'), format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 log = logging.getLogger('meldesystem')
@@ -82,7 +82,8 @@ def datei(aid: str, request: Request):
     if not p or not a:
         raise HTTPException(404)
     t = store.meldung(a['ticket_id']) if a['ticket_id'] else None
-    if not (store.ist_hm(p) or (t and store.sichtbar(t, p))):
+    # Fotos von Meldungen auf Allgemeinflächen sehen alle im Haus (Abgleich beim Melden, Willkommensseite)
+    if not (store.ist_hm(p) or (t and (store.sichtbar(t, p) or store.allgemein(t)))):
         raise HTTPException(404)
     pfad = store.datei_pfad(a['file_id'])
     if not pfad:

@@ -13,6 +13,9 @@ def mit_daten(umgebung):
 
 async def test_seiten(user: User, mit_daten) -> None:
     await user.open('/')  # ohne Anmeldung: erste Person der Hausmeisterei
+    await user.should_see('Herzlich Willkommen auf der Seite der Hausmeisterei')
+    await user.should_see('Meine Meldungen ansehen')
+    await user.open('/meine')
     await user.should_see('Meine Meldungen')
     await user.should_see('Jonas Muster')
     await user.open('/hm')
@@ -23,7 +26,7 @@ async def test_seiten(user: User, mit_daten) -> None:
     await user.should_see('Auf einen Blick')
     await user.should_see('An HV melden')
     assert store.meldung(t['id'])['seen_hm'] == 1
-    for pfad, text in [('/hm/hv', 'Heizung & Lüftung (1)'), ('/hm/raeume', 'Waschküche'), ('/hm/posteingang', 'Nichts zuzuordnen'),
+    for pfad, text in [('/hm/hv', 'Heizung & Lüftung (1)'), ('/hm/raeume', 'Waschküche'), ('/hm/posteingang', 'Alles zugeordnet'),
                        ('/hm/erinnerungen', 'Keine Antwort der Hausverwaltung'), ('/hm/versand', 'Versand'), ('/neu', 'Wie dringend ist es?'), ('/hm/gewerke', 'Email an die HV vorbereiten')]:
         await user.open(pfad)
         await user.should_see(text)
@@ -36,6 +39,7 @@ async def test_melden_und_rechte(user: User, mit_daten) -> None:
     await user.should_see('pro Schaden oder Mangel eine eigene Meldung')
     user.find('Heizung im Schlafzimmer bleibt kalt').type('Licht im Gang flackert')
     user.find('Meldung absenden').click()
+    await user.should_see('🖨 PDF / Drucken')  # erst nach dem Abgleich (Fenster) geht es zur neuen Meldung
     await user.should_see('Licht im Gang flackert')
     t = store.meldungen("WHERE title='Licht im Gang flackert'")[0]
     assert t['reporter_id'] == 'jonas' and t['trade'] == 'Elektrik'

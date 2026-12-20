@@ -91,6 +91,7 @@ async def test_meldeseite_zeigt_option_nur_ausserhalb_der_wohnung(user: User, um
     await user.should_see('nur eine kurze Nachricht über Matrix')
     user.find('Heizung im Schlafzimmer bleibt kalt').type('Licht im Gang flackert')
     user.find('Meldung absenden').click()
+    await user.should_see('🖨 PDF / Drucken')  # erst nach dem Abgleich (Fenster) geht es zur neuen Meldung
     await user.should_see('Licht im Gang flackert')
     t = store.meldungen("WHERE title='Licht im Gang flackert'")[0]
     assert t['contact'] == NUR_MELDEN and t['room'] == 'Waschküche'

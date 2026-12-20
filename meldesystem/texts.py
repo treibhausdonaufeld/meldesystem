@@ -371,3 +371,16 @@ def zusammenfassung_text(t: dict) -> str:
                 zeilen.append(f'   ↳ {f["wartet"]}')
     zeilen += ['', f'Stand: {datetime.now():%d.%m.%Y, %H:%M} · Meldesystem Treibhaus Donaufeld']
     return '\n'.join(zeilen)
+
+
+HAUSHALT_BETREFF = 'Bitte kontrolliere Deine Meldungen'
+
+
+def haushalt_erinnerung() -> str:
+    """Erinnerung an Haushalte, die „Habe alles kontrolliert“ noch nicht bestätigt haben; {Vorname} und {Top} ersetzt die App."""
+    return ('Hallo {Vorname},\n\n'
+            'wir haben alle bisher gemeldeten Schäden ins neue Meldesystem übertragen. Bitte schau unter „Meine Meldungen“ nach, '
+            'ob für Top {Top} alles stimmt und nichts fehlt, und klicke dann auf „Habe alles kontrolliert“:\n'
+            f'{settings.public_url}/meine\n\n'
+            'Fehlt etwas oder stimmt etwas nicht? Dann melde es bitte neu.\n\n'
+            'Danke!\nDeine Hausmeisterei')
