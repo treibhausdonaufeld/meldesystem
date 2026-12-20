@@ -445,6 +445,7 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 .nav-item.nav-pille {{ border: 2px solid var(--primary); font-weight: 700; margin: 2px 0; }}
 .nav-item.nav-pille.on {{ background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow); }}
 .nav-item.nav-pille.on .count {{ background: var(--on-primary); color: var(--primary); }}
+.nav-item.nav-pille .nav-text {{ white-space: normal; line-height: 1.2; }}  /* lange Pillen (Meldungen an meine Teams) umbrechen statt kürzen */
 .haushalt-box {{ display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 16px; text-decoration: none;
   background: color-mix(in srgb, var(--d2) 16%, var(--surface)); border: 2px solid var(--d2); color: var(--ink); transition: transform .12s, box-shadow .15s; }}
 .haushalt-box:hover {{ transform: translateY(-1px); box-shadow: var(--shadow-up); }}
@@ -573,6 +574,13 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 @media (max-width: 640px) {{ .erfolge {{ grid-template-columns: minmax(0, 1fr); }} }}
 /* Willkommensseite: breite Pille zum Chat der Hausmeisterei; Info an die Hausmeisterei im Fenster einer Meldung */
 .wk-pille.chat {{ text-align: center; }}
+/* Meldungen an meine Teams: je Team ein Abschnitt mit offenen Meldungen, darunter die abgeschlossenen zum Aufklappen */
+.team {{ display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; margin-top: 14px; border-radius: 18px; background: var(--surface);
+  border: 1px solid var(--line); box-shadow: var(--shadow); }}
+.team-name {{ font-size: 21px; font-weight: 800; letter-spacing: -0.01em; }}
+.team .gruppe {{ margin: 0; }}
+.team-leer {{ padding: 4px 0; }}
+@media (max-width: 640px) {{ .team {{ padding: 14px 12px; }} .team-name {{ font-size: 18px; }} }}
 .fall-info {{ margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }}
 .fall-info-titel {{ font-size: 17px; font-weight: 800; }}
 .q-btn.fall-info-pille {{ align-self: flex-start; font-weight: 700; padding: 6px 22px; }}

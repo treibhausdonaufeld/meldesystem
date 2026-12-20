@@ -9,6 +9,7 @@ from nicegui import app, ui
 from .. import store, texts
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, NUR_MELDEN, NUR_MELDEN_TEXT, STATUS, UUID_RE, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
+from .fall import info_feld
 from .layout import abschluss_bestaetigen, drucken, dringlichkeit_chip, sofort, gw_chip, konfetti, leer, live, pill, seite, stand_chip
 from .mieter import dringlichkeit_wahl, kontakt_wahl, ort_auswahl, zusatz_auswahl
 
@@ -285,10 +286,15 @@ def mieter_ansicht(t: dict, p: dict) -> None:
                         ui.label('Meldung bearbeiten').classes('karte-titel')
                         ui.label('Solange die Meldung noch nicht weitergegeben ist, kannst Du alles ändern.').classes('hint')
                         ui.button('✏️ Bearbeiten', on_click=lambda: bearbeiten_dialog(t, p)).props('unelevated no-caps').classes('knopf')
-            with ui.column().classes('karte gap-1'):
-                ui.label('Nachfragen').classes('karte-titel')
-                ui.label('Solange die Meldung offen ist, fragen wir Dich alle zwei Wochen, ob das Problem gelöst ist.' if t['status'] != 'erledigt'
-                         else 'Die Meldung ist abgeschlossen, es kommen keine Nachfragen mehr.').classes('hint')
+                with ui.column().classes('karte gap-1'):
+                    ui.label('Nachfragen').classes('karte-titel')
+                    ui.label('Solange die Meldung offen ist, fragen wir Dich alle zwei Wochen, ob das Problem gelöst ist.' if t['status'] != 'erledigt'
+                             else 'Die Meldung ist abgeschlossen, es kommen keine Nachfragen mehr.').classes('hint')
+            else:  # z. B. Meldung an ein eigenes Team: lesen und der Hausmeisterei eine Info schreiben
+                with ui.column().classes('karte gap-2'):
+                    if store.im_team(t, p['id']):
+                        ui.label(f'Du siehst diese Meldung, weil Dein Team für {t["room"]} zuständig ist.').classes('hint')
+                    info_feld(t, p)
 
 
 NOTIZ_INFORMIERT_SEKUNDEN = 4
