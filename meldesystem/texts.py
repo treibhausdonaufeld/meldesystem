@@ -1,6 +1,7 @@
 """Textbausteine für Emails und Nachrichten, mit je drei Tonarten (Vorschläge zum Bearbeiten in der Oberfläche).
 
 Es antwortet kein Sprachmodell: Die Texte werden aus Bausteinen zusammengesetzt."""
+import html
 import re
 from datetime import datetime
 
@@ -13,6 +14,26 @@ TOENE_MASSNAHME = ['sachlich und kurz', 'freundlich und ausführlich', 'mit Bitt
 
 def link(tid: str) -> str:
     return f'{settings.public_url}/meldung/{tid}'
+
+
+def verlinken(text: str, ts: list[dict]) -> str:
+    """Erwähnungen der Meldungen als Markdown-Link auf die Meldung, für Matrix: „Meldung 2026-12-004: Titel“,
+    „Meldung 2026-12-004 („Titel“)“ oder nur „Meldung 2026-12-004“ werden zu [Meldung …](Link)."""
+    for t in ts:
+        url = link(t['id'])
+        if url in text:  # schon verlinkt
+            continue
+        tid, titel = re.escape(t['id']), re.escape(t.get('title') or '')
+        zusatz = rf'(?: \(„{titel}“\)| „{titel}“|: {titel}(?=\n|$))?' if titel else ''
+        text = re.sub(rf'(?<![\w/\[-])((?:Meldung |Ticket )?{tid}(?![\w-]){zusatz})', lambda m, url=url: f'[{m.group(1)}]({url})', text, flags=re.M)
+    return text
+
+
+def markdown_html(text: str) -> str:
+    """Markdown-Links und Zeilenumbrüche als HTML (formatted_body für Matrix)."""
+    h = html.escape(text, quote=False)
+    h = re.sub(r'\[([^\]\n]+)\]\((https?://[^)\s"]+)\)', lambda m: f'<a href="{m.group(2)}">{m.group(1)}</a>', h)
+    return h.replace('\n', '<br>')
 
 
 def satz(s: str) -> str:
