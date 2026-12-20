@@ -108,6 +108,8 @@ class Settings:
         # Matrix-Kanal einer Gruppe, wenn die Organisations-API keinen liefert ({name} = Gruppenname, Leer- und
         # Sonderzeichen werden zu „-“); leer = kein Fallback
         self.matrix_group_room_template = e('MATRIX_GROUP_ROOM_TEMPLATE', '#{name}:treibhausdonaufeld.at').strip()
+        # Chat der Hausmeisterei für Fragen und Anliegen (Pille auf der Willkommensseite); leer = keine Pille
+        self.hm_chat_url = e('HM_CHAT_URL', 'https://matrix.treibhausdonaufeld.at/#/room/#ug-hausmeisterei:treibhausdonaufeld.at').strip()
 
         # Zeitplan
         self.scheduler_seconds = _int('SCHEDULER_SECONDS', 60)

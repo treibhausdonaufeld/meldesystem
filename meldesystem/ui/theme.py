@@ -555,6 +555,29 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 .hh-top {{ font-weight: 800; font-size: 17px; min-width: 76px; }}
 .hh-namen {{ font-weight: 600; }}
 
+/* ---------- Wünsche Christian 20.12.2026 ---------- */
+/* Meine Meldungen: „Habe alles kontrolliert“ oben neben der Überschrift */
+.meine-kopf {{ display: flex; align-items: flex-start; gap: 18px 24px; flex-wrap: wrap; width: 100%; }}
+.meine-kopf-titel {{ flex: 1 1 200px; min-width: 0; }}
+.meine-kopf .kontrolle-karte {{ flex: 0 1 360px; width: auto; margin-top: 4px; flex-direction: column; align-items: stretch; gap: 12px; padding: 14px 16px; }}
+.meine-kopf .kk-text {{ flex: none; font-size: 15.5px; }}
+.meine-kopf .q-btn.kontrolle-pille {{ width: 100%; }}
+@media (max-width: 640px) {{ .meine-kopf .kontrolle-karte {{ flex-basis: 100%; }} }}
+/* Hausmeisterei: neu abgeschlossene Meldungen gleich groß, zu dritt nebeneinander */
+.erfolge {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; container-type: inline-size; }}
+.erfolge:empty {{ display: none; }}
+.erfolge .erfolg-banner {{ flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 40px 14px 16px; min-width: 0; }}
+.erfolge .erfolg-banner .trenner {{ border-left: 0; border-top: 1px solid rgba(255,255,255,.4); }}
+.erfolge .erfolg-banner > .q-btn {{ position: absolute; top: 8px; right: 8px; }}
+@media (max-width: 1000px) {{ .erfolge {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+@media (max-width: 640px) {{ .erfolge {{ grid-template-columns: minmax(0, 1fr); }} }}
+/* Willkommensseite: breite Pille zum Chat der Hausmeisterei; Info an die Hausmeisterei im Fenster einer Meldung */
+.wk-pille.chat {{ text-align: center; }}
+.fall-info {{ margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }}
+.fall-info-titel {{ font-size: 17px; font-weight: 800; }}
+.q-btn.fall-info-pille {{ align-self: flex-start; font-weight: 700; padding: 6px 22px; }}
+@media (max-width: 640px) {{ .q-btn.fall-info-pille {{ align-self: stretch; }} }}
+
 /* Quasars !important-Farben liegen in einer Kaskaden-Ebene; nur aus der Ebene „overrides“ lassen sie sich überschreiben */
 @layer overrides {{
   /* zuerst: farbige Knöpfe und der Kopf des Datei-Uploads: Quasar setzt weiße Schrift, im dunklen Modus sind die Farben aber hell.

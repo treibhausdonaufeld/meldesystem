@@ -115,11 +115,11 @@ def alle_meldungen(request: Request):
             offen = sum(t['status'] != 'erledigt' for t in alle)
             titel('Alle Meldungen', f'Überblick der Hausmeisterei: {len(alle)} Meldungen, davon {offen} offen und {len(alle) - offen} abgeschlossen')
         kopf()
-        with ui.row().classes('w-full gap-4 items-start q-mb-md'):
-            ui.input(placeholder='🔍 Suchen nach Top, Name, Ort, Nummer, Schaden oder „GU“ …', on_change=lambda e: (f.update(suche=e.value or ''), liste.refresh())
-                     ).props('outlined clearable debounce=250').classes('suche col-12 col-md')
-            with ui.column().classes('col-12 col-md gap-2'):
-                banner(p)
+        ui.input(placeholder='🔍 Suchen nach Top, Name, Ort, Nummer, Schaden oder „GU“ …', on_change=lambda e: (f.update(suche=e.value or ''), liste.refresh())
+                 ).props('outlined clearable debounce=250').classes('suche w-full q-mb-md')
+        # neu abgeschlossene Meldungen gleich groß, zu dritt nebeneinander (Wunsch Christian 20.12.2026)
+        with ui.element('div').classes('erfolge w-full'):
+            banner(p)
 
         def stand_aendern(t: dict, neu: str) -> None:
             def los(_: str = '') -> None:
