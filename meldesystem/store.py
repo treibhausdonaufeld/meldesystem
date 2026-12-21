@@ -1714,3 +1714,23 @@ def abschluss_info(t: dict) -> tuple[str, float | None] | None:
     if e:
         return e['who'], e['at']
     return ('', t['closed_at']) if t.get('closed_at') else None
+
+
+# ---------- Posteingang: Fenster zum Auswählen der Meldung ----------
+def suchtext(t: dict) -> str:
+    """Alles, wonach man eine Meldung im Auswahlfenster finden kann: Nummer, Titel, Text, Ort, Bereich, Top, Namen, HV-Nummer, Gewerk."""
+    teile = [t['id'], t['title'], t.get('description') or '', t['room'], raum(t['room'])['area'], melder(t)['name'],
+             t.get('hv_nr') or '', t.get('trade') or '', t.get('alt_name') or '']
+    if ist_top_ort(t['room']) and t.get('top'):
+        teile += [f'top {t["top"]}', f'top{t["top"]}']
+    return ' '.join(teile).casefold()
+
+
+def passt_zur_suche(heuhaufen: str, suche: str) -> bool:
+    """Jedes Wort der Suche muss vorkommen, egal in welcher Reihenfolge."""
+    return all(w in heuhaufen for w in (suche or '').casefold().split())
+
+
+def bereiche_reihenfolge() -> list[str]:
+    """Bereiche (Wohnungen, Keller, Erdgeschoss …) in der Reihenfolge der Orte."""
+    return list(dict.fromkeys(r['area'] or 'Sonstige Orte' for r in raeume(nur_aktive=False)))
