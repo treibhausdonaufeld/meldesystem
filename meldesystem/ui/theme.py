@@ -544,6 +544,38 @@ canvas.feuerwerk {{ position: absolute; inset: -70px -50px -20px; width: calc(10
 .pe-vorschlag:hover, .pe-vorschlag:focus-visible {{ border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, var(--surface)); outline: none; }}
 .pe-v-icon {{ font-size: 20px; }} .pe-v-titel {{ font-weight: 700; }} .pe-v-plus {{ font-size: 20px; font-weight: 800; color: var(--primary); }}
 .q-btn.pe-pille {{ font-weight: 800; padding: 6px 26px; }}
+.pe-gewaehlt {{ cursor: default; border-color: var(--primary); background: color-mix(in srgb, var(--primary) 9%, var(--surface)); }}
+.q-btn.pe-suchen {{ font-weight: 700; font-size: 15.5px; padding: 8px 18px; margin: 4px 0 2px; }}
+.pe-vorschlag .ellipsis, .fa-zeile .ellipsis {{ max-width: 100%; }}
+
+/* Posteingang: eigenes Fenster zum Auswählen der Meldung (Wunsch Christian 21.12.2026) */
+.fa-dialog {{ width: min(820px, 96vw); max-width: 96vw; height: min(86vh, 900px); padding: 20px 22px 14px; gap: 10px; display: flex; flex-direction: column; flex-wrap: nowrap; }}
+.fa-dialog .dlg-titel {{ font-size: 22px; font-weight: 800; }}
+.fa-filter {{ display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; width: 100%; }}
+.fa-filter-name {{ font-size: 13px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }}
+.fa-filter .chip {{ font-size: 14px; padding: 3px 12px; }}
+.fa-filter .chip.fa-leer {{ opacity: .45; }}
+.fa-liste {{ flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; margin-top: 4px; border-top: 1px solid var(--line); }}
+.fa-gruppe {{ display: flex; flex-direction: column; gap: 6px; padding: 12px 0 4px; width: 100%; }}
+.fa-gruppe-titel {{ font-size: 16.5px; font-weight: 800; }}
+.fa-zeile {{ display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px 8px 10px; border-radius: 14px; border: 1px solid var(--line);
+  border-left: 5px solid var(--rand, var(--line)); background: var(--surface); cursor: pointer; transition: border-color .15s, background .15s; }}
+.fa-zeile:hover, .fa-zeile:focus-visible {{ background: color-mix(in srgb, var(--primary) 7%, var(--surface)); outline: none; }}
+.fa-zeile.an {{ border-color: var(--primary); border-left-color: var(--rand, var(--primary)); background: color-mix(in srgb, var(--primary) 14%, var(--surface)); }}
+.fa-haken {{ flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center;
+  font-weight: 900; font-size: 15px; color: var(--on-primary); }}
+.fa-zeile.an .fa-haken {{ background: var(--primary); border-color: var(--primary); }}
+.fa-fuss {{ border-top: 1px solid var(--line); padding-top: 10px; }}
+@media (max-width: 640px) {{
+  .q-dialog .q-card.fa-dialog {{ width: 100vw; height: 92vh; padding: 14px 12px 10px; gap: 8px; }}
+  .fa-dialog .dlg-titel {{ font-size: 18.5px; }}
+  .fa-filter {{ grid-template-columns: 1fr; gap: 4px; }}
+  .fa-filter > .row {{ flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }}
+  .fa-filter .chip {{ white-space: nowrap; flex: none; }}
+  .fa-zeile {{ padding: 8px 10px 8px 8px; gap: 8px; }}
+  .fa-zeile > .pill, .fa-zeile .pe-v-icon {{ display: none; }}
+  .fa-fuss {{ flex-wrap: wrap; }} .fa-fuss > .hint {{ flex-basis: 100%; }}
+}}
 
 .hh-stand {{ display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 16px 18px; border-radius: 18px; background: var(--surface);
   border: 1px solid var(--line); box-shadow: var(--shadow); margin: 8px 0 20px; width: 100%; }}

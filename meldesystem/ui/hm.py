@@ -1,4 +1,5 @@
 """Seiten der Hausmeisterei: alle Meldungen, an die HV melden, Posteingang, Erinnerungen, Gewerke bündeln, Räume und Zuständigkeit, Versand."""
+import re
 from datetime import datetime
 
 from fastapi import Request
@@ -7,7 +8,7 @@ from nicegui import ui
 from .. import org, store, texts
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, GW_ENDE, STATUS, datum, erfolg_spruch, jetzt, tage_text, zeit
-from .layout import abschluss_bestaetigen, drucken, feuerwerk, initialen, konfetti, leer, live, seite, titel
+from .layout import abschluss_bestaetigen, drucken, feuerwerk, initialen, konfetti, leer, live, seite, stand_chip, titel
 from .meldung import dokument_dialog, hv_dialog
 from .mieter import abschnitt, ort_text, tickets
 
@@ -334,10 +335,12 @@ def posteingang(request: Request):
     with seite(request, 'Posteingang', nur_hm=True) as p:
         if not p:
             return
-        optionen = {t['id']: f'{t["id"]} · {t["title"]}' for t in store.meldungen()}
+        gewaehlt: dict[int, list[str]] = {}  # Auswahl je Email; übersteht das Neuzeichnen der Seite
+        ablage = ui.element('div').classes('hidden')  # Auswahlfenster außerhalb der Liste, sonst schließt es beim Neuzeichnen
 
         @ui.refreshable
         def inhalt():
+            alle = {t['id']: t for t in store.meldungen()}
             items = store.posteingang()
             offen = [i for i in items if not i['processed']]
             fertig = [i for i in items if i['processed']]
@@ -355,7 +358,7 @@ def posteingang(request: Request):
                 elif len(offen) > 1:
                     ui.label(f'{len(offen)} Emails warten auf Zuordnung').classes('pe-zahl')
                 for nr, i in enumerate(offen, 1):
-                    email_karte(i, nr, len(offen), optionen, p)
+                    email_karte(i, nr, len(offen), alle, gewaehlt, ablage, inhalt.refresh, p)
                 if fertig:
                     with ui.element('details').classes('gruppe q-mt-md'):
                         with ui.element('summary'):
@@ -372,10 +375,27 @@ def posteingang(request: Request):
         live(inhalt.refresh)
 
 
-def email_karte(i: dict, nr: int, von: int, optionen: dict[str, str], p: dict) -> None:
-    """Eine Email zum Zuordnen, aufgebaut wie die Seite „Neue Meldung“: links die Email, rechts die Frage nach dem Fall."""
-    erkannt = [x for x in store.ids_im_text(f'{i["subject"]}\n{i["body"]}') if x in optionen]
-    vorschlaege = [t for t in store.aehnliche_zu_text(i['subject'], i['body'], ausser=erkannt) if t['id'] in optionen]
+def _fall_zeile(t: dict) -> None:
+    """Inhalt einer Meldungszeile im Posteingang: Symbol, Titel, Nummer · Ort · Name · Datum · HV-Nummer."""
+    ui.label(store.raum_icon(t['room'])).classes('pe-v-icon')
+    with ui.column().classes('gap-0 col min-w-0'):
+        ui.label(t['title']).classes('pe-v-titel ellipsis')
+        ui.label(' · '.join(x for x in [t['id'], ort_text(t), store.melder(t)['name'], datum(t['created']),
+                                        f'HV-Nr. {t["hv_nr"]}' if t.get('hv_nr') else ''] if x)).classes('hint ellipsis')
+
+
+def email_karte(i: dict, nr: int, von: int, alle: dict[str, dict], gewaehlt: dict[int, list[str]], ablage: ui.element, neu, p: dict) -> None:
+    """Eine Email zum Zuordnen, aufgebaut wie die Seite „Neue Meldung“: links die Email, rechts die Frage nach dem Fall.
+    Die Meldung wird in einem eigenen Fenster gesucht, geordnet nach Stand und Bereich (Wunsch Christian 21.12.2026)."""
+    erkannt = [x for x in store.ids_im_text(f'{i["subject"]}\n{i["body"]}') if x in alle]
+    vorschlaege = [t for t in store.aehnliche_zu_text(i['subject'], i['body'], ausser=erkannt) if t['id'] in alle]
+    wahl = gewaehlt.setdefault(i['id'], list(erkannt))
+    wahl[:] = [x for x in wahl if x in alle]
+
+    def setzen(neue: list[str]) -> None:
+        wahl[:] = list(dict.fromkeys(neue))
+        neu()
+
     with ui.column().classes('pe-email w-full gap-2 q-mb-lg'):
         if von > 1:
             ui.label(f'Email {nr} von {von}').classes('pe-nr')
@@ -387,40 +407,186 @@ def email_karte(i: dict, nr: int, von: int, optionen: dict[str, str], p: dict) -
                 if i['document_id']:
                     ui.button('✉️ Ganze Email ansehen', on_click=lambda did=i['document_id']: dokument_dialog(did)).props('no-caps unelevated dense').classes('knopf q-px-md')
             with abschnitt(2, 'Zu welchem Fall gehört sie?'):
-                wahl = ui.select(optionen, value=list(erkannt), label='Meldung suchen: Nummer oder Titel', multiple=True, with_input=True) \
-                    .props('outlined use-chips').classes('w-full')
-                if erkannt:
-                    ui.label(f'💡 In der Email steht die Nummer {", ".join(erkannt)}. Sie ist schon ausgewählt.').classes('hint')
-                if vorschlaege:
+                if wahl:
+                    ui.label('Ausgewählt:').classes('feld-label')
+                    for tid in wahl:
+                        with ui.element('div').classes('pe-vorschlag pe-gewaehlt').mark(f'gewaehlt-{tid}'):
+                            _fall_zeile(alle[tid])
+                            ui.button(icon='close', on_click=lambda tid=tid: setzen([x for x in wahl if x != tid])) \
+                                .props('flat round dense').tooltip('Wieder herausnehmen').mark(f'weg-{tid}')
+                    if erkannt and set(erkannt) <= set(wahl):
+                        ui.label(f'💡 In der Email steht die Nummer {", ".join(erkannt)}. Sie ist schon ausgewählt.').classes('hint')
+                ui.button('🔎 Weitere Meldung suchen' if wahl else '🔎 Meldung suchen und auswählen',
+                          on_click=lambda: fall_auswahl_dialog(i, alle, wahl, vorschlaege, ablage, setzen)) \
+                    .props('outline rounded no-caps color=primary').classes('pe-suchen w-full').mark('pe-suchen')
+                # Vorschläge nur, solange nichts ausgewählt ist; sonst klänge „Passt vielleicht“ wie ein Zweifel an der Wahl.
+                # Für eine zweite Meldung stehen sie im Suchfenster weiter oben.
+                if not wahl and vorschlaege:
                     ui.label('Passt vielleicht:').classes('feld-label')
                     for t in vorschlaege:
-                        def dazu(_=None, tid=t['id'], w=wahl) -> None:
-                            w.set_value(list(dict.fromkeys([*(w.value or []), tid])))
+                        def dazu(_=None, tid=t['id']) -> None:
+                            setzen([*wahl, tid])
                         with ui.element('div').classes('pe-vorschlag').props('role=button tabindex=0').mark(f'vorschlag-{t["id"]}') \
                                 .on('click', dazu).on('keydown.enter', dazu):
-                            ui.label(store.raum_icon(t['room'])).classes('pe-v-icon')
-                            with ui.column().classes('gap-0 col min-w-0'):
-                                ui.label(t['title']).classes('pe-v-titel ellipsis')
-                                ui.label(f'{t["id"]} · {ort_text(t)} · {store.melder(t)["name"]}').classes('hint ellipsis')
+                            _fall_zeile(t)
                             ui.label('＋').classes('pe-v-plus')
-                elif not erkannt:
-                    ui.label('Die App hat keinen passenden Fall gefunden. Bitte oben suchen.').classes('hint')
+                elif not wahl and not vorschlaege:
+                    ui.label('Die App hat keinen passenden Fall gefunden. Bitte über „Meldung suchen“ auswählen.').classes('hint')
 
-                def uebernehmen(iid=i['id'], w=wahl) -> None:
-                    if not w.value:
+                def uebernehmen(iid=i['id']) -> None:
+                    if not wahl:
                         ui.notify('Bitte zuerst eine Meldung wählen.', type='warning')
                         return
-                    store.posteingang_zuordnen(iid, w.value, p)
-                    ui.notify(f'Zugeordnet: {", ".join(w.value)}.', type='positive')
+                    store.posteingang_zuordnen(iid, list(wahl), p)
+                    ui.notify(f'Zugeordnet: {", ".join(wahl)}.', type='positive')
+                    neu()
 
                 def ignorieren(iid=i['id']) -> None:
                     store.get_db().x('UPDATE inbox SET processed=1 WHERE id=?', (iid,))
                     store.bump()
                     ui.notify('Ignoriert.')
+                    neu()
                 with ui.row().classes('pe-knoepfe w-full items-center gap-3 q-mt-sm'):
-                    ui.button(on_click=uebernehmen).props('unelevated rounded no-caps color=primary size=lg').classes('pe-pille') \
-                        .bind_text_from(wahl, 'value', backward=lambda v: 'In Meldung übernehmen' if len(v or []) <= 1 else f'In {len(v)} Meldungen übernehmen')
+                    ui.button('In Meldung übernehmen' if len(wahl) <= 1 else f'In {len(wahl)} Meldungen übernehmen', on_click=uebernehmen) \
+                        .props('unelevated rounded no-caps color=primary size=lg').classes('pe-pille')
                     ui.button('Ignorieren', on_click=ignorieren).props('outline rounded no-caps color=primary').tooltip('Die Email gehört zu keinem Fall')
+
+
+AUSWAHL_STAENDE = {'offen': 'Offen', 'gemeldet': 'Bei der HV gemeldet', 'neu': 'Noch nicht gemeldet', 'erledigt': 'Abgeschlossen', 'alle': 'Alle'}
+
+
+def _passt_stand(t: dict, stand: str) -> bool:
+    return stand == 'alle' or (t['status'] != 'erledigt' if stand == 'offen' else t['status'] == stand)
+
+
+def fall_auswahl_dialog(i: dict, alle: dict[str, dict], wahl: list[str], vorschlaege: list[dict], ablage: ui.element, setzen) -> None:
+    """Eigenes Fenster zum Finden der Meldung: Suche über alles, Filter nach Stand und Bereich, Liste nach Bereichen geordnet.
+    Mehrere Meldungen lassen sich ankreuzen; übernommen wird erst mit „Auswahl übernehmen“."""
+    sel = list(wahl)
+    z = {'stand': 'offen', 'bereich': '', 'text': ''}
+    heu = {tid: store.suchtext(t) for tid, t in alle.items()}
+    reihenfolge = store.bereiche_reihenfolge()
+    bereich_von = {tid: store.raum(t['room'])['area'] or 'Sonstige Orte' for tid, t in alle.items()}
+    vorschlag_ids = [t['id'] for t in vorschlaege]
+
+    def treffer(stand: str | None = None, bereich: str | None = None) -> list[dict]:
+        stand = z['stand'] if stand is None else stand
+        bereich = z['bereich'] if bereich is None else bereich
+        return [t for tid, t in alle.items() if _passt_stand(t, stand) and (not bereich or bereich_von[tid] == bereich)
+                and store.passt_zur_suche(heu[tid], z['text'])]
+
+    ablage.clear()
+    with ablage, ui.dialog() as d, ui.card().classes('fa-dialog'):
+        with ui.row().classes('w-full items-start no-wrap gap-2'):
+            with ui.column().classes('gap-0 col min-w-0'):
+                ui.label('Zu welchem Fall gehört die Email?').classes('dlg-titel')
+                ui.label(f'✉️ {i["subject"] or "(ohne Betreff)"}').classes('hint ellipsis')
+            ui.button(icon='close', on_click=d.close).props('flat round dense').tooltip('Schließen')
+
+        def suchen(e) -> None:
+            z['text'] = e.value or ''
+            koerper.refresh()
+        ui.input(placeholder='Suchen: Nummer, Titel, Ort, Top, Name oder HV-Nummer', on_change=suchen) \
+            .props('outlined dense clearable autofocus').classes('w-full fa-suche').mark('fa-suche')
+
+        def waehlen(schluessel: str, wert: str) -> None:
+            z[schluessel] = wert
+            koerper.refresh()
+
+        zeilen: dict[str, tuple[ui.element, ui.label]] = {}
+
+        def kippen(tid: str) -> None:
+            """Nur die Zeile umschalten, nicht die Liste neu zeichnen: so bleibt die Liste an ihrer Stelle stehen."""
+            if tid in sel:
+                sel.remove(tid)
+            else:
+                sel.append(tid)
+            an = tid in sel
+            if tid in zeilen:
+                el, haken = zeilen[tid]
+                (el.classes(add='an') if an else el.classes(remove='an')).props(f'aria-checked={"true" if an else "false"}')
+                haken.set_text('✓' if an else '')
+            anzahl.set_text(stand_text())
+
+        def zeile(t: dict) -> None:
+            an = t['id'] in sel
+            with ui.element('div').classes(f'fa-zeile d{t["urgency"]}-rand' + (' an' if an else '')) \
+                    .props(f'role=checkbox tabindex=0 aria-checked={"true" if an else "false"}').mark(f'fa-{t["id"]}') \
+                    .on('click', lambda tid=t['id']: kippen(tid)).on('keydown.enter', lambda tid=t['id']: kippen(tid)) as el:
+                haken = ui.label('✓' if an else '').classes('fa-haken')
+                _fall_zeile(t)
+                stand_chip(t['status'], lang=False)
+            zeilen[t['id']] = (el, haken)
+
+        @ui.refreshable
+        def koerper() -> None:
+            zeilen.clear()
+            with ui.element('div').classes('fa-filter'):
+                ui.label('Stand').classes('fa-filter-name')
+                with ui.row().classes('gap-2 items-center'):
+                    for k, v in AUSWAHL_STAENDE.items():
+                        n = len(treffer(stand=k))
+                        ui.label(f'{v} {n}').classes('chip' + (' on' if k == z['stand'] else '') + ('' if n else ' fa-leer')) \
+                            .props('role=button tabindex=0').mark(f'stand-{k}').on('click', lambda k=k: waehlen('stand', k))
+                ui.label('Bereich').classes('fa-filter-name')
+                with ui.row().classes('gap-2 items-center'):
+                    ui.label(f'Alle Bereiche {len(treffer(bereich=""))}').classes('chip' + (' on' if not z['bereich'] else '')) \
+                        .props('role=button tabindex=0').on('click', lambda: waehlen('bereich', ''))
+                    for b in reihenfolge:
+                        n = len(treffer(bereich=b))
+                        if n or b == z['bereich']:
+                            ui.label(f'{b} {n}').classes('chip' + (' on' if b == z['bereich'] else '')) \
+                                .props('role=button tabindex=0').mark(f'bereich-{b}').on('click', lambda b=b: waehlen('bereich', b))
+            liste = treffer()
+            with ui.column().classes('fa-liste w-full gap-0'):
+                if not liste:
+                    andere = len(treffer(stand='alle', bereich=''))
+                    leer('Keine Meldung passt.' + (f' Mit „Alle“ und „Alle Bereiche“ wären es {andere}.' if andere else ''))
+                    return
+                oben = [alle[x] for x in vorschlag_ids if alle[x] in liste and not z['text']]
+                if oben:
+                    with ui.element('div').classes('fa-gruppe'):
+                        ui.label('💡 Vorschläge der App').classes('fa-gruppe-titel')
+                        for t in oben:
+                            zeile(t)
+                gruppen: dict[str, list[dict]] = {}
+                for t in liste:
+                    if t not in oben:
+                        gruppen.setdefault(bereich_von[t['id']], []).append(t)
+                for b in sorted(gruppen, key=lambda b: reihenfolge.index(b) if b in reihenfolge else len(reihenfolge)):
+                    ts = gruppen[b]
+                    if b == 'Wohnungen':
+                        ts.sort(key=lambda t: (_top_zahl(t.get('top')), t['urgency'], -t['created']))
+                    else:
+                        ts.sort(key=lambda t: (t['urgency'], -t['created']))
+                    with ui.element('div').classes('fa-gruppe'):
+                        with ui.row().classes('items-center gap-2'):
+                            ui.label(b).classes('fa-gruppe-titel')
+                            ui.label(str(len(ts))).classes('count')
+                        for t in ts[:200]:
+                            zeile(t)
+                        if len(ts) > 200:
+                            ui.label(f'… und {len(ts) - 200} weitere. Bitte die Suche genauer machen.').classes('hint')
+
+        koerper()
+
+        def fertig() -> None:
+            d.close()
+            setzen(sel)
+
+        def stand_text() -> str:
+            return f'{len(sel)} ausgewählt: {", ".join(sel)}' if sel else 'Noch nichts ausgewählt. Klicke eine Meldung an.'
+        with ui.row().classes('fa-fuss w-full items-center gap-3'):
+            anzahl = ui.label(stand_text()).classes('col hint ellipsis')
+            ui.button('Abbrechen', on_click=d.close).props('flat no-caps color=primary')
+            ui.button('Auswahl übernehmen', on_click=fertig).props('unelevated rounded no-caps color=primary').mark('fa-ok')
+    d.open()
+
+
+def _top_zahl(top: str | None) -> tuple[int, str]:
+    """Tops nach Zahl sortieren (Top 7 vor Top 14), Tops ohne Zahl ans Ende."""
+    m = re.match(r'\D*(\d+)', top or '')
+    return (int(m.group(1)) if m else 10**6, top or '')
 
 
 def _warte_farbe(tage: int) -> str:
