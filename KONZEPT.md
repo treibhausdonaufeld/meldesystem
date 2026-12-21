@@ -71,6 +71,7 @@ Alle Interaktionen werden mit Datum und Uhrzeit im Verlauf der Meldung gespeiche
 
 - Stand Prototyp: Knopf „✨ Textvorschlag“ über dem Textfeld bei Nachricht an MieterIn, Nachricht an die HV und Sammel-Email. Jeder Klick liefert eine andere Tonlage (sachlich und kurz · freundlich und ausführlich · mit Nachdruck), „↩ Mein Text“ holt den eigenen Text zurück. Die Antwort ist simuliert (`prototyp/ki.js`, Bausteine statt Sprachmodell). Für die echte App wird nur `KI.vorschlag()` ersetzt; der Entwurf bleibt immer bearbeitbar, gesendet wird nur nach Klick.
 - Weg in Nextcloud: die App ruft die Nextcloud-Schnittstelle für KI-Aufgaben (Task Processing, „Nextcloud Assistant“) auf. Welches Modell dahinter läuft (lokal am Server oder ein externer Dienst), stellen die Admins ein; die App enthält keine eigenen Zugangsschlüssel.
+- **Neu (21.12.2026): direkter Weg statt Nextcloud Assistant.** Die App spricht ein Sprachmodell direkt über eine OpenAI-kompatible Schnittstelle an (gewünscht: Mistral, EU), mit eigenem Konto der UG Hausmeisterei. Ohne Einstellung bleibt alles wie bisher. Was die KI tut und mit welchen Daten: `docs/KI-ANBINDUNG.md`.
 - Ton: Referenz-Emails werden als Beispiele mitgegeben.
 - Datenschutz: Namen, Türnummern und Kontaktdaten vor dem Aufruf durch Platzhalter ersetzen und danach wieder einsetzen; bei externem Dienst EU-Anbieter mit Auftragsverarbeitung. Mit den Admins klären, ob der Assistant schon installiert ist.
 

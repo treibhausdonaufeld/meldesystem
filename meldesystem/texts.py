@@ -1,6 +1,7 @@
 """Textbausteine für Emails und Nachrichten, mit je drei Tonarten (Vorschläge zum Bearbeiten in der Oberfläche).
 
-Es antwortet kein Sprachmodell: Die Texte werden aus Bausteinen zusammengesetzt."""
+Die Texte werden aus Bausteinen zusammengesetzt. Ist ein Sprachmodell eingerichtet (ki.py), kann es sie auf Klick
+überarbeiten; die Bausteine bleiben die Grundlage und gelten, wenn die KI nicht antwortet."""
 import html
 import re
 from datetime import datetime
