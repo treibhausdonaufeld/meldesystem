@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import store, texts
+from . import ki, store, texts
 from .config import settings
 from .db import get_db
 from .domain import jetzt
@@ -226,6 +226,10 @@ class Matrix:
             if letzte and zeit - letzte["zeit"] < BILD_NACHLAUF:
                 tid = letzte["ticket"]
 
+        # Neue Meldung aus freiem Text: die KI schlägt Titel, Ort und Dringlichkeit vor (vor der Transaktion, damit die
+        # Datenbank während der Anfrage nicht gesperrt ist). Ohne KI: erste Zeile, Ort aus Schlüsselwörtern, Dringlichkeit 2.
+        vorschlag = ki.ausfuehren(ki.meldung_erkennen(text, ki_orte())) if text and not (tid and store.meldung(tid)) and ki.aktiv() else None
+
         with db.tx():
             m = store.meldung(tid) if tid else None
             if m:
@@ -239,8 +243,11 @@ class Matrix:
                 zeilen = [z for z in text.splitlines() if z.strip()]
                 titel = (zeilen[0] if zeilen else "Foto aus dem Matrix-Raum")[:80]
                 ort = _ort_erkennen(text)
+                stufe = 2
+                if vorschlag:
+                    titel, ort, stufe = vorschlag["titel"], vorschlag["ort"], vorschlag["dringlichkeit"]
                 top = re.search(r"\bTop\s*(\d{1,3})\b", text, re.I)
-                m = store.meldung_anlegen(p, titel, text or titel, ort, 2, ["matrix"], anh, quelle="matrix", top=top.group(1) if top else None, at=zeit)
+                m = store.meldung_anlegen(p, titel, text or titel, ort, stufe, ["matrix"], anh, quelle="matrix", top=top.group(1) if top else None, at=zeit)
                 tid = m["id"]
                 ergebnis = {"ticket": tid, "neu": True}
                 store.kv_set("matrix_letzte", {**(store.kv_get("matrix_letzte") or {}), ev["sender"]: {"zeit": zeit, "ticket": tid}})
@@ -254,6 +261,11 @@ class Matrix:
             except httpx.HTTPError:
                 log.exception("Bestätigung im Raum nicht gesendet")
         return ergebnis
+
+
+def ki_orte() -> list[str]:
+    """Orte, aus denen die KI wählt: alle aktiven Räume außer den Tops, dazu Wohnung, Balkon und Sonstiges."""
+    return list(dict.fromkeys([r["name"] for r in store.raeume() if r["kind"] != "top"] + ["Wohnung", "Balkon", "Sonstiges"]))
 
 
 def _ort_erkennen(text: str) -> str:

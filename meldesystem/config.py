@@ -111,6 +111,15 @@ class Settings:
         # Chat der Hausmeisterei für Fragen und Anliegen (Pille auf der Willkommensseite); leer = keine Pille
         self.hm_chat_url = e('HM_CHAT_URL', 'https://matrix.treibhausdonaufeld.at/#/room/#ug-hausmeisterei:treibhausdonaufeld.at').strip()
 
+        # Sprachmodell (KI) über eine OpenAI-kompatible Schnittstelle, z. B. Mistral (EU) oder ein eigenes Modell mit Ollama.
+        # Leer = keine KI: alles läuft wie bisher mit Textbausteinen und Wortsuche. Die KI macht nur Vorschläge.
+        self.llm_base_url = e('LLM_BASE_URL', '').strip().rstrip('/')
+        self.llm_model = e('LLM_MODEL', '').strip()
+        self.llm_api_key = e('LLM_API_KEY', '').strip()
+        self.llm_timeout = _float('LLM_TIMEOUT', 6.0)  # Sekunden; danach gilt die Lösung ohne KI
+        self.llm_max_per_day = _int('LLM_MAX_PER_DAY', 300)  # Sicherung gegen Schleifen und unerwartete Kosten
+        self.llm_match_threshold = _float('LLM_MATCH_THRESHOLD', 0.8)  # Abgleich: so sicher muss die KI sein, damit die App nachfragt
+
         # Zeitplan
         self.scheduler_seconds = _int('SCHEDULER_SECONDS', 60)
         self.background = _bool('BACKGROUND', True)
@@ -132,6 +141,10 @@ class Settings:
     @property
     def imap_enabled(self) -> bool:
         return bool(self.imap_host and self.imap_user)
+
+    @property
+    def llm_enabled(self) -> bool:
+        return bool(self.llm_base_url and self.llm_model)
 
     @property
     def matrix_enabled(self) -> bool:

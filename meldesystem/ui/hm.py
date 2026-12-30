@@ -5,7 +5,7 @@ from datetime import datetime
 from fastapi import Request
 from nicegui import ui
 
-from .. import org, store, texts
+from .. import ki, org, store, texts
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, GW_ENDE, STATUS, datum, erfolg_spruch, jetzt, tage_text, zeit
 from .layout import abschluss_bestaetigen, drucken, feuerwerk, initialen, konfetti, leer, live, seite, stand_chip, titel
@@ -336,6 +336,7 @@ def posteingang(request: Request):
         if not p:
             return
         gewaehlt: dict[int, list[str]] = {}  # Auswahl je Email; übersteht das Neuzeichnen der Seite
+        ki_treffer: dict[int, list[str]] = {}  # Vorschläge der KI je Email (nur auf Knopfdruck gefragt)
         ablage = ui.element('div').classes('hidden')  # Auswahlfenster außerhalb der Liste, sonst schließt es beim Neuzeichnen
 
         @ui.refreshable
@@ -358,7 +359,7 @@ def posteingang(request: Request):
                 elif len(offen) > 1:
                     ui.label(f'{len(offen)} Emails warten auf Zuordnung').classes('pe-zahl')
                 for nr, i in enumerate(offen, 1):
-                    email_karte(i, nr, len(offen), alle, gewaehlt, ablage, inhalt.refresh, p)
+                    email_karte(i, nr, len(offen), alle, gewaehlt, ablage, inhalt.refresh, p, ki_treffer)
                 if fertig:
                     with ui.element('details').classes('gruppe q-mt-md'):
                         with ui.element('summary'):
@@ -384,7 +385,8 @@ def _fall_zeile(t: dict) -> None:
                                         f'HV-Nr. {t["hv_nr"]}' if t.get('hv_nr') else ''] if x)).classes('hint ellipsis')
 
 
-def email_karte(i: dict, nr: int, von: int, alle: dict[str, dict], gewaehlt: dict[int, list[str]], ablage: ui.element, neu, p: dict) -> None:
+def email_karte(i: dict, nr: int, von: int, alle: dict[str, dict], gewaehlt: dict[int, list[str]], ablage: ui.element, neu, p: dict,
+                ki_treffer: dict[int, list[str]] | None = None) -> None:
     """Eine Email zum Zuordnen, aufgebaut wie die Seite „Neue Meldung“: links die Email, rechts die Frage nach dem Fall.
     Die Meldung wird in einem eigenen Fenster gesucht, geordnet nach Stand und Bereich (Wunsch Christian 21.12.2026)."""
     erkannt = [x for x in store.ids_im_text(f'{i["subject"]}\n{i["body"]}') if x in alle]
@@ -432,6 +434,8 @@ def email_karte(i: dict, nr: int, von: int, alle: dict[str, dict], gewaehlt: dic
                             ui.label('＋').classes('pe-v-plus')
                 elif not wahl and not vorschlaege:
                     ui.label('Die App hat keinen passenden Fall gefunden. Bitte über „Meldung suchen“ auswählen.').classes('hint')
+                if ki.aktiv() and not wahl and ki_treffer is not None:
+                    _ki_vorschlaege(i, alle, ki_treffer, setzen, neu)
 
                 def uebernehmen(iid=i['id']) -> None:
                     if not wahl:
@@ -450,6 +454,37 @@ def email_karte(i: dict, nr: int, von: int, alle: dict[str, dict], gewaehlt: dic
                     ui.button('In Meldung übernehmen' if len(wahl) <= 1 else f'In {len(wahl)} Meldungen übernehmen', on_click=uebernehmen) \
                         .props('unelevated rounded no-caps color=primary size=lg').classes('pe-pille')
                     ui.button('Ignorieren', on_click=ignorieren).props('outline rounded no-caps color=primary').tooltip('Die Email gehört zu keinem Fall')
+
+
+def _ki_vorschlaege(i: dict, alle: dict[str, dict], ki_treffer: dict[int, list[str]], setzen, neu) -> None:
+    """Auf Knopfdruck fragt die KI, zu welcher offenen Meldung die Email gehört (Namen und Tops nur als Platzhalter).
+    Ihre Vorschläge stehen danach zum Anklicken da, ausgewählt wird nichts von selbst."""
+    treffer = ki_treffer.get(i['id'])
+    if treffer is None:
+        async def fragen() -> None:
+            knopf.props('loading')
+            kandidaten = store.aehnliche_zu_text(i['subject'], i['body'], grenze=0, hoechstens=40)
+            nummern = await ki.ausfuehren_async(ki.email_zuordnen(i['subject'], i['body'], kandidaten)) if kandidaten else []
+            knopf.props(remove='loading')
+            if nummern is None:
+                ui.notify('Die KI ist gerade nicht erreichbar. Bitte über „Meldung suchen“ auswählen.', type='warning')
+                return
+            ki_treffer[i['id']] = nummern
+            neu()
+        knopf = ui.button('✨ KI nach dem passenden Fall fragen', on_click=fragen).props('flat no-caps color=primary').mark('ki-posteingang')
+        return
+    treffer = [x for x in treffer if x in alle]
+    if not treffer:
+        ui.label('✨ Die KI hat keinen passenden Fall gefunden.').classes('hint')
+        return
+    ui.label('✨ Die KI schlägt vor:').classes('feld-label')
+    for tid in treffer:
+        def dazu(_=None, tid=tid) -> None:
+            setzen([tid])
+        with ui.element('div').classes('pe-vorschlag').props('role=button tabindex=0').mark(f'ki-vorschlag-{tid}') \
+                .on('click', dazu).on('keydown.enter', dazu):
+            _fall_zeile(alle[tid])
+            ui.label('＋').classes('pe-v-plus')
 
 
 AUSWAHL_STAENDE = {'offen': 'Offen', 'gemeldet': 'Bei der HV gemeldet', 'neu': 'Noch nicht gemeldet', 'erledigt': 'Abgeschlossen', 'alle': 'Alle'}
@@ -883,6 +918,13 @@ def versand(request: Request):
         titel('Versand')
         wege = [x for x, an in [('Email (SMTP)', settings.smtp_enabled), ('Email-Eingang (IMAP)', settings.imap_enabled), ('Matrix', settings.matrix_enabled)] if an]
         ui.label(f'Eingerichtet: {", ".join(wege) or "nichts – Nachrichten werden nur gespeichert"}.').classes('text-muted text-sm')
+        if ki.aktiv():
+            n = ki.nutzung()
+            tokens = f'{n["monat"]["ein"] + n["monat"]["aus"]:,}'.replace(',', '.')
+            ui.label(f'✨ KI ({settings.llm_model}): heute {n["heute"]["n"]} von höchstens {n["limit"]} Anfragen, '
+                     f'diesen Monat {n["monat"]["n"]} ({n["monat"]["n"] - n["monat"]["ok"]} ohne Antwort), {tokens} Tokens. '
+                     'Die Kosten stehen im Konto beim Anbieter.'
+                     ).classes('text-muted text-sm').mark('ki-nutzung')
 
         @ui.refreshable
         def inhalt():

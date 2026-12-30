@@ -1584,23 +1584,28 @@ def _idf_aller_meldungen() -> dict[str, float]:
     return _gewichte([_woerter(f'{t["title"]} {t["description"]}') for t in get_db().q('SELECT title, description FROM tickets')])
 
 
-def aehnliche_meldungen(titel: str, beschreibung: str, ort: str, top: str, p: dict, grenze: float | None = None,
-                        hoechstens: int = 3) -> list[dict]:
-    """Offene Meldungen, die sehr wahrscheinlich denselben Schaden meinen: gleicher Ort (in der Wohnung auch derselbe Top,
-    und nur Meldungen, die p sehen darf) und sehr ähnlicher Text. Die ähnlichste zuerst; t['aehnlich'] = Wert 0 bis 1."""
-    in_wohnung = ist_top_ort(ort)
-    if grenze is None:
-        grenze = AEHNLICH_GRENZE_WOHNUNG if in_wohnung else AEHNLICH_GRENZE
-    if in_wohnung and not top:
+def abgleich_kandidaten(titel: str, beschreibung: str, ort: str, top: str, p: dict, hoechstens: int | None = None) -> list[dict]:
+    """Offene Meldungen, die für den Abgleich in Frage kommen: gleicher Ort (in der Wohnung auch derselbe Top und nur
+    Meldungen, die p sehen darf), nach Ähnlichkeit sortiert; t['aehnlich'] = Wert 0 bis 1."""
+    if ist_top_ort(ort) and not top:
         return []
     kandidaten = [t for t in meldungen("WHERE status<>'erledigt' AND room=?", (ort,))
-                  if ((t['top'] == top and sichtbar(t, p)) if in_wohnung else allgemein(t))]
+                  if ((t['top'] == top and sichtbar(t, p)) if ist_top_ort(ort) else allgemein(t))]
     if not kandidaten:
         return []
     idf = _idf_aller_meldungen()
     for t in kandidaten:
         t['aehnlich'] = aehnlichkeit(titel, beschreibung, t['title'], t['description'], idf)
-    return sorted([t for t in kandidaten if t['aehnlich'] >= grenze], key=lambda t: -t['aehnlich'])[:hoechstens]
+    return sorted(kandidaten, key=lambda t: -t['aehnlich'])[:hoechstens]
+
+
+def aehnliche_meldungen(titel: str, beschreibung: str, ort: str, top: str, p: dict, grenze: float | None = None,
+                        hoechstens: int = 3) -> list[dict]:
+    """Offene Meldungen, die sehr wahrscheinlich denselben Schaden meinen (Wortsuche, ohne KI): Kandidaten wie oben mit sehr
+    ähnlichem Text. Die ähnlichste zuerst."""
+    if grenze is None:
+        grenze = AEHNLICH_GRENZE_WOHNUNG if ist_top_ort(ort) else AEHNLICH_GRENZE
+    return [t for t in abgleich_kandidaten(titel, beschreibung, ort, top, p) if t['aehnlich'] >= grenze][:hoechstens]
 
 
 def aehnliche_zu_text(betreff: str, text: str, ausser: Iterable[str] = (), grenze: float = AEHNLICH_GRENZE_TEXT, hoechstens: int = 3) -> list[dict]:

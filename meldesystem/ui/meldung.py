@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from fastapi import Request
 from nicegui import app, ui
 
-from .. import store, texts
+from .. import ki, store, texts
 from ..config import settings
 from ..domain import DRINGLICHKEIT, GEWERKE, KONTAKT, NUR_MELDEN, NUR_MELDEN_TEXT, STATUS, UUID_RE, WOCHENTAGE, datum, erfolg_spruch, kb, kontakt_teile, reihe, vorname, zeit
 from .fall import info_feld
@@ -428,7 +428,7 @@ def hm_ansicht(t: dict, p: dict) -> None:
             def plus():
                 with ui.button(icon='add').props('round unelevated color=primary size=lg aria-label="Nächste Aktion"').classes('plus'):
                     with ui.menu():
-                        ui.menu_item('✉️ ' + ('An die Hausverwaltung melden' if erstmeldung else 'Nachricht an die Hausverwaltung'), on_click=lambda: hv_dialog([t], p))
+                        ui.menu_item('✉️ ' + ('An die Hausverwaltung melden' if erstmeldung else 'Nachricht an die Hausverwaltung'), on_click=lambda: hv_dialog([t], p)).mark('aktion-hv')
                         if not erstmeldung and gleiche:
                             ui.menu_item(f'🧑‍🔧 Alle {len(gleiche) + 1} für {t["trade"]} bündeln', on_click=buendeln)
                         ui.menu_item(f'💬 Nachricht an {store.melder(t)["vorname"]}', on_click=lambda: melder_dialog(t, p))
@@ -596,6 +596,21 @@ def zusammenfassung_dialog(t: dict, p: dict) -> None:
     with ui.dialog().props('maximized-on-mobile') as dlg, ui.card().classes('q-pa-md gap-2').style('width: 760px; max-width: 100%'):
         ui.label('✨ Zusammenfassung').classes('text-h6')
         ui.label('Aus dem Verlauf erstellt. Du kannst alles ändern, bevor Du sie weitergibst.').classes('hint')
+        if ki.aktiv():
+            with ui.row().classes('items-center gap-2'):
+                laenge = ui.toggle({False: 'kurz', True: 'ausführlich'}, value=False).props('dense no-caps size=sm')
+
+                async def mit_ki() -> None:
+                    knopf.props('loading')
+                    neu = await ki.ausfuehren_async(ki.zusammenfassung(texts.zusammenfassung_text(t), bool(laenge.value)))
+                    knopf.props(remove='loading')
+                    if neu:
+                        text.set_value(neu)
+                    else:
+                        ui.notify('Die KI ist gerade nicht erreichbar. Der Text bleibt, wie er ist.', type='warning')
+                knopf = ui.button('✨ Mit KI flüssig schreiben', on_click=mit_ki).props('flat dense no-caps color=primary').mark('ki-zusammenfassung') \
+                    .tooltip('Macht aus der Zusammenfassung einen gut lesbaren Text. Namen und Tops gehen nur als Platzhalter hinaus.')
+                ui.button('↩ Ohne KI', on_click=lambda: text.set_value(texts.zusammenfassung_text(t))).props('flat dense no-caps')
         text = ui.textarea(value=texts.zusammenfassung_text(t)).props('outlined autogrow').classes('w-full').style('font-size: 15px')
 
         def drucken_blatt():
@@ -653,10 +668,22 @@ def followup_karte(t: dict, p: dict) -> None:
 
 
 def ton_editor(erzeugen, toene: list[str]) -> ui.textarea:
-    """Textfeld mit Vorschlägen in mehreren Tonarten; der Text bleibt frei bearbeitbar."""
+    """Textfeld mit Vorschlägen in mehreren Tonarten; der Text bleibt frei bearbeitbar. Mit KI zusätzlich „✨ Mit KI überarbeiten“:
+    der aktuelle Text (Baustein oder eigener Entwurf) wird in der gewählten Tonart umformuliert und bleibt bearbeitbar."""
     with ui.row().classes('items-center gap-1'):
         ui.label('Vorschlag:').classes('text-xs text-muted')
         tg = ui.toggle({i: x for i, x in enumerate(toene)}, value=0).props('dense no-caps size=sm')
+        if ki.aktiv():
+            async def ueberarbeiten() -> None:
+                knopf.props('loading')
+                neu = await ki.ausfuehren_async(ki.formulieren(text.value or '', toene[tg.value or 0]))
+                knopf.props(remove='loading')
+                if neu:
+                    text.set_value(neu)
+                else:
+                    ui.notify('Die KI ist gerade nicht erreichbar. Der Text bleibt, wie er ist.', type='warning')
+            knopf = ui.button('✨ Mit KI überarbeiten', on_click=ueberarbeiten).props('flat dense no-caps size=sm color=primary').mark('ki-formulieren') \
+                .tooltip('Formuliert den Text im Feld in der gewählten Tonart neu. Namen und Tops gehen nur als Platzhalter hinaus.')
     text = ui.textarea(value=erzeugen(0)).props('outlined autogrow').classes('w-full')
     tg.on_value_change(lambda e: text.set_value(erzeugen(e.value)))
     return text

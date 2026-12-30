@@ -7,13 +7,31 @@ from typing import Callable
 
 from nicegui import ui
 
-from .. import store
+from .. import ki, store
 from .fall import fall_inhalt, fall_zeile
 
 # Wie lange die Texte mindestens stehen (Sekunden). Die Tests setzen alles auf 0.
 WARTEN = {'pruefen': 1.4, 'danke': 1.8, 'blende': 0.25}
 TEXT_PRUEFEN = 'Bitte warte einen kurzen Moment. Wir sehen nach, ob das Problem bereits gemeldet wurde …'
 TEXT_DANKE = 'Danke für die Info. Wir kümmern uns darum.'
+
+
+# So viele Kandidaten (die ähnlichsten am selben Ort) bekommt die KI zum Vergleich
+KI_KANDIDATEN = 10
+
+
+async def gleiche_faelle(titel: str, beschreibung: str, ort: str, top: str, p: dict) -> list[dict]:
+    """Mit KI: die Wortsuche wählt die ähnlichsten Kandidaten am selben Ort, die KI entscheidet, ob einer derselbe Schaden ist
+    (auch bei ganz anderer Formulierung). Ohne KI oder wenn sie nicht antwortet: Wortsuche wie bisher."""
+    if ki.aktiv():
+        kandidaten = store.abgleich_kandidaten(titel, beschreibung, ort, top, p, KI_KANDIDATEN)
+        if not kandidaten:
+            return []
+        nummern = await ki.ausfuehren_async(ki.gleicher_schaden(titel, beschreibung, ort, kandidaten))
+        if nummern is not None:
+            nach_nr = {t['id']: t for t in kandidaten}
+            return [nach_nr[n] for n in nummern][:3]
+    return store.aehnliche_meldungen(titel, beschreibung, ort, top, p)
 
 
 async def melden_mit_abgleich(p: dict, titel: str, beschreibung: str, ort: str, top: str, anlegen: Callable[[], dict | None]) -> None:
@@ -83,7 +101,7 @@ async def melden_mit_abgleich(p: dict, titel: str, beschreibung: str, ort: str, 
     nein.on_click(abschicken)
     d.open()
     start = asyncio.get_running_loop().time()
-    faelle = store.aehnliche_meldungen(titel, beschreibung, ort, top, p)
+    faelle = await gleiche_faelle(titel, beschreibung, ort, top, p)
     rest = WARTEN['pruefen'] - (asyncio.get_running_loop().time() - start)
     if rest > 0:
         await asyncio.sleep(rest)
