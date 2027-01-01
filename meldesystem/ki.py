@@ -38,7 +38,15 @@ def aktiv() -> bool:
 _EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 _TELEFON = re.compile(r'(?<![\w-])(?:\+|00|0)\d[\d /]{5,}\d(?![\w-])')
 _TOP = re.compile(r'\bTop\s*\d+[a-z]?\b', re.I)
-_PLATZHALTER = re.compile(r'\[(?:Person|Top|Email|Telefon) [A-Z0-9]+\]')
+# Auch ohne Klammern: das Modell schreibt manchmal „(Top A)“ statt „[Top A]“ (Test am 01.01.2027). Eingesetzt wird nur, was
+# wirklich als Platzhalter vergeben wurde.
+_PLATZHALTER = re.compile(r'\[?\b(Person|Top|Email|Telefon) ([A-Z0-9]+)\b\]?')
+# Klammern, die das Modell um Daten und Nummern setzt („[26.11.2026]“), obwohl nur Platzhalter welche haben
+_NUMMER_IN_KLAMMERN = re.compile(r'\[(\d[\d.,:/ -]*\d|\d)\]')
+# Wörter aus den Namen der Hausgemeinschaft selbst (Absender „Hausmeisterei Treibhaus Donaufeld“, „… Vorstand“): keine Personen
+KEIN_NAME = {'hausmeisterei', 'treibhaus', 'donaufeld', 'vorstand', 'hausverwaltung', 'baugruppe', 'team', 'office'}
+REGEL_PLATZHALTER = ('Platzhalter wie [Person 1] oder [Top A] stehen für Namen und Wohnungen: übernimm sie genau so, mit den eckigen '
+                     'Klammern. Sonst setzt Du nichts in eckige Klammern; Nummern und Daten schreibst Du unverändert ab.')
 
 
 class Maske:
@@ -48,8 +56,8 @@ class Maske:
         self._original: dict[str, str] = {}
         self._platz: dict[str, str] = {}
         self._zahl: dict[str, int] = {}
-        voll = {n.strip() for n in namen if n and len(n.strip()) >= 3}
-        teile = {w for n in voll for w in n.split() if len(w) >= 3 and w[:1].isupper()}
+        voll = {n.strip() for n in namen if n and len(n.strip()) >= 3 and not {w.casefold() for w in n.split()} <= KEIN_NAME}
+        teile = {w for n in voll for w in n.split() if len(w) >= 3 and w[:1].isupper() and w.casefold() not in KEIN_NAME}
         muster = sorted(voll | teile, key=len, reverse=True)
         self._namen = re.compile(r'(?<!\w)(' + '|'.join(map(re.escape, muster)) + r')(?!\w)') if muster else None
 
@@ -73,7 +81,7 @@ class Maske:
         return text
 
     def zurueck(self, text: str | None) -> str:
-        return _PLATZHALTER.sub(lambda m: self._original.get(m.group(), m.group()), text or '')
+        return _PLATZHALTER.sub(lambda m: self._original.get(f'[{m.group(1)} {m.group(2)}]', m.group()), text or '')
 
 
 def namen_im_haus() -> list[str]:
@@ -299,26 +307,67 @@ def email_zuordnen(betreff: str, text: str, kandidaten: list[dict], m: Maske | N
 
 
 # ---------- 3. Zusammenfassung zum Weitergeben ----------
+def _text_antwort(m: Maske, roh: str) -> str | None:
+    """Platzhalter wieder einsetzen, Klammern um Daten und Nummern entfernen."""
+    return _NUMMER_IN_KLAMMERN.sub(r'\1', m.zurueck(roh)).strip() or None
+
+
+# Die Zeile „Stand: <heute>“ am Ende der Zusammenfassung hat das Modell als Datum des Abschlusses gelesen (Test am 01.01.2027):
+# sie geht nicht mit hinaus und wird danach wieder angehängt.
+_STAND_ZEILE = re.compile(r'\n\s*(Stand: [^\n]*)\s*$')
+
+
 def zusammenfassung(entwurf: str, lang: bool = False, m: Maske | None = None) -> Aufgabe:
     """Ergebnis: flüssiger Text aus der Zusammenfassung, die die App aus dem Verlauf zusammensetzt."""
     m = m or maske()
+    stand = _STAND_ZEILE.search(entwurf)
+    kern = entwurf[:stand.start()] if stand else entwurf
     system = ('Du schreibst für die ehrenamtliche Hausmeisterei eines Wohnhauses. Aus dem folgenden Stand einer Schadensmeldung '
               'machst Du eine gut lesbare Zusammenfassung auf Deutsch zum Weitergeben, '
               + ('ausführlich, mit allen Schritten in zeitlicher Reihenfolge. ' if lang else 'kurz, in höchstens sechs Sätzen. ')
-              + 'Erfinde nichts dazu und lass nichts Wichtiges weg. Nummern, Daten und Platzhalter in eckigen Klammern übernimmst Du genau. '
-              'Kein Gruß, keine Anrede, keine Überschrift in Markdown. Gib nur den Text aus.')
-    return Aufgabe('zusammenfassung', system, m(entwurf), lambda roh: m.zurueck(roh).strip() or None, max_tokens=900 if lang else 450)
+              + 'Erfinde nichts dazu und lass nichts Wichtiges weg. ' + REGEL_PLATZHALTER
+              + ' Kein Gruß, keine Anrede, keine Überschrift in Markdown. Gib nur den Text aus.')
+
+    def auswerten(roh: str) -> str | None:
+        text = _text_antwort(m, roh)
+        return f'{text}\n\n{stand.group(1)}' if text and stand else text
+    return Aufgabe('zusammenfassung', system, m(kern), auswerten, max_tokens=900 if lang else 450)
 
 
 # ---------- 4. Textvorschläge (Emails an die HV, Nachrichten an Melder*innen) ----------
+# Gruß und Unterschrift bleiben, wie die App sie gesetzt hat: das Modell hat die Zeile „Hausmeisterei Treibhaus Donaufeld“
+# darunter weggelassen (Test am 01.01.2027).
+_GRUSS = re.compile(r'^(?:Mit (?:den )?(?:besten |freundlichen |lieben )?Grüßen|Vielen Dank[^\n]*Grüße|'
+                    r'(?:Liebe|Freundliche|Beste|Viele|Herzliche|Schöne|Sonnige) Grüße|LG\b)', re.M)
+
+
+def gruss_abtrennen(text: str) -> tuple[str, str]:
+    """(Text ohne Gruß, Gruß mit Unterschrift). Als Gruß zählt nur ein Grußwort in den letzten Zeilen."""
+    treffer = list(_GRUSS.finditer(text))
+    if not treffer or text[treffer[-1].start():].strip().count('\n') > 4:
+        return text, ''
+    i = treffer[-1].start()
+    return text[:i].rstrip(), text[i:].strip()
+
+
 def formulieren(entwurf: str, ton: str, m: Maske | None = None) -> Aufgabe:
-    """Ergebnis: der Entwurf, besser formuliert in der gewählten Tonart."""
+    """Ergebnis: der Entwurf, besser formuliert in der gewählten Tonart. Gruß und Unterschrift bleiben unverändert."""
     m = m or maske()
+    rumpf, gruss = gruss_abtrennen(entwurf)
     system = ('Du überarbeitest Nachrichten der ehrenamtlichen Hausmeisterei eines Wohnhauses (an die Hausverwaltung oder an '
-              f'Bewohner*innen). Tonart: {ton}. Behalte Anrede, Gruß, alle Fakten, Nummern, Daten, Links und Platzhalter in eckigen '
-              'Klammern genau bei. Erfinde nichts dazu, versprich nichts Neues. Schreibe auf Deutsch, in derselben Anrede (Du oder Sie) '
-              'wie der Entwurf. Gib nur den fertigen Text aus.')
-    return Aufgabe('formulieren', system, m(entwurf), lambda roh: m.zurueck(roh).strip() or None, max_tokens=900)
+              f'Bewohner*innen). Tonart: {ton}. Formuliere den Text in dieser Tonart neu, auch wenn er schon ungefähr passt. '
+              'Behalte die Anrede und alle Fakten, Nummern, Daten und Links genau bei. ' + REGEL_PLATZHALTER
+              + ' Geschweifte Klammern wie {Vorname} bleiben ebenfalls stehen. Erfinde nichts dazu, versprich nichts Neues. '
+              'Schreibe auf Deutsch, in derselben Anrede (Du oder Sie) wie der Entwurf. '
+              + ('Schreib keinen Gruß und keine Unterschrift, die setzt die App selbst darunter. ' if gruss else '')
+              + 'Gib nur den fertigen Text aus.')
+
+    def auswerten(roh: str) -> str | None:
+        text = _text_antwort(m, roh)
+        if not text or not gruss:
+            return text
+        return f'{gruss_abtrennen(text)[0] or text}\n\n{gruss}'  # falls das Modell doch grüßt: seinen Gruß weglassen
+    return Aufgabe('formulieren', system, m(rumpf), auswerten, max_tokens=900)
 
 
 # ---------- 5. Meldung aus dem Matrix-Raum: Titel, Ort, Dringlichkeit ----------

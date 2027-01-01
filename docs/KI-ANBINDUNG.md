@@ -32,7 +32,13 @@ Tabelle `ki_log` an.
 Vor jedem Aufruf werden **Namen, Tops, Emails und Telefonnummern durch Platzhalter ersetzt** („[Person 1]“, „[Top A]“,
 „[Email 1]“, „[Telefon 1]“) und in der Antwort wieder eingesetzt. Innerhalb einer Anfrage steht für dasselbe Original immer
 derselbe Platzhalter, die KI kann also z. B. „[Top A]“ in einer Email der passenden Meldung aus „[Top A]“ zuordnen.
-Als Namen gelten alle Personen der App sowie abweichende Melder*innen und Ansprechpersonen aus Meldungen.
+Als Namen gelten alle Personen der App sowie abweichende Melder*innen und Ansprechpersonen aus Meldungen, nicht aber die
+Namen der Hausgemeinschaft selbst („Hausmeisterei Treibhaus Donaufeld“, „… Vorstand“). Schreibt das Modell einen Platzhalter
+ohne Klammern („Top A“), wird er trotzdem wieder eingesetzt; Klammern, die es um Daten oder Nummern setzt, fallen weg.
+
+Bei Textvorschlägen (3) gehen **Gruß und Unterschrift nicht mit hinaus**: Die App trennt sie ab und setzt sie unverändert
+wieder darunter. Bei der Zusammenfassung (2) bleibt die Zeile „Stand: …“ in der App (das Modell hatte sie sonst als Datum
+des Abschlusses gelesen).
 
 | # | Wo | Wann | Was an das Modell geht | Was zurückkommt | Ohne KI / bei Störung |
 |---|---|---|---|---|---|

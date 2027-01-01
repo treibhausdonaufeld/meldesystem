@@ -138,6 +138,38 @@ def test_zusammenfassung_setzt_namen_wieder_ein(modell):
     assert 'Mira' not in json.dumps(modell.anfragen[0], ensure_ascii=False)
 
 
+def test_maske_haus_ist_keine_person_und_platzhalter_ohne_klammern():
+    m = ki.Maske(['Mira Beispiel', 'Hausmeisterei Treibhaus Donaufeld', 'Treibhaus Donaufeld Vorstand'])
+    weg = m('Hausmeisterei Treibhaus Donaufeld (Top 7) schreibt für Mira Beispiel.')
+    assert 'Hausmeisterei Treibhaus Donaufeld' in weg and '[Person 1]' in weg and '[Top A]' in weg
+    # Das Modell lässt die Klammern weg oder nennt einen Platzhalter, den es nie gab
+    assert m.zurueck('Die Hausmeisterei (Top A) schreibt für Person 1, nicht für Top B.') == \
+        'Die Hausmeisterei (Top 7) schreibt für Mira Beispiel, nicht für Top B.'
+
+
+def test_zusammenfassung_ohne_standzeile_und_ohne_klammern_um_daten(modell):
+    modell.antworten = ['Am [03.02.2099] meldete [Person 1] einen Heizungsausfall (HV-Nummer [4711], Meldung [2099-01-001]).']
+    entwurf = 'Mira Beispiel meldet am 03.02. einen Heizungsausfall.\n\nStand: 04.02.2099, 10:00 · Meldesystem Treibhaus Donaufeld'
+    neu = ki.ausfuehren(ki.zusammenfassung(entwurf, lang=True))
+    assert neu == ('Am 03.02.2099 meldete Mira Beispiel einen Heizungsausfall (HV-Nummer 4711, Meldung 2099-01-001).'
+                   '\n\nStand: 04.02.2099, 10:00 · Meldesystem Treibhaus Donaufeld')
+    assert 'Stand:' not in modell.anfragen[0]['messages'][1]['content']
+
+
+def test_formulieren_laesst_gruss_und_unterschrift_stehen(modell):
+    entwurf = ('Sehr geehrte Damen und Herren,\n\nbitte teilen Sie uns den Stand mit.\n\n'
+               'Freundliche Grüße\nMira Beispiel\nHausmeisterei Treibhaus Donaufeld')
+    modell.antworten = ['Sehr geehrte Damen und Herren,\n\nwir bitten freundlich um eine kurze Rückmeldung.\n\nBeste Grüße\n[Person 1]']
+    neu = ki.ausfuehren(ki.formulieren(entwurf, 'freundlich'))
+    assert neu == ('Sehr geehrte Damen und Herren,\n\nwir bitten freundlich um eine kurze Rückmeldung.\n\n'
+                   'Freundliche Grüße\nMira Beispiel\nHausmeisterei Treibhaus Donaufeld')
+    gesendet = modell.anfragen[0]['messages'][1]['content']
+    assert 'Grüße' not in gesendet and 'Hausmeisterei' not in gesendet
+    # Ohne Gruß im Entwurf bleibt alles, wie das Modell es schreibt
+    modell.antworten = [lambda text: text + ' Danke!']
+    assert ki.ausfuehren(ki.formulieren('Hallo {Vorname}, der Schlosser kommt am Montag.', 'freundlich')).endswith('Montag. Danke!')
+
+
 async def test_posteingang_ki_vorschlag(user: User, modell) -> None:
     from email.message import EmailMessage
 
